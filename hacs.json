@@ -1,0 +1,10 @@
+{
+  "name": "WP-Statistik Community Card",
+  "content_in_root": true,
+  "filename": "wp-statistik-card.js",
+  "country": [
+    "DE",
+    "AT",
+    "CH"
+  ]
+}
