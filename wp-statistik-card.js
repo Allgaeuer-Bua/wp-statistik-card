@@ -1,9 +1,11 @@
 /**
- * WP-Statistik Community Card for Home Assistant (v1.0.0)
+ * WP-Statistik Community Card for Home Assistant (v1.1.0)
  * Passend zu WP-Statistik & Community-Archiv (https://allgaeuer-bua.github.io/wp-statistik/)
  *
  * Features:
  * - TAZ / WAZ / MAZ / JAZ / PAZ direkt aus Home Assistant Sensoren prüfen & senden
+ * - Wahlweise umschaltbar (Tabs) oder dauerhaft nebeneinander (Erfassen + Archiv)
+ * - Einstellbare Kartenbreite 1–4 (12 / 24 / 36 / 48 HA-Grid-Spalten) + Container-Responsive
  * - Optionaler Umweltertrag-Modus (+ Strom automatisch addieren)
  * - Integriertes Community- & eigenes Archiv inkl. Mini-Streudiagramm (AZ vs. Ø AT)
  * - 2-Klick-Löschfunktion eigener Einträge per SHA-256-Schutz-PIN (auch über lokales HTTP)
@@ -11,7 +13,7 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.0.0";
+const WP_CARD_VERSION = "1.1.0";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const ARCHIVE_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -133,6 +135,18 @@ function roundNum(val, decimals = 2) {
   if (val === null || val === undefined || !Number.isFinite(val)) return "";
   const f = Math.pow(10, decimals);
   return Math.round(val * f) / f;
+}
+
+function getEffectiveCardWidth(cfg) {
+  const explicit = Number(cfg?.card_width);
+  if (Number.isFinite(explicit) && explicit >= 1 && explicit <= 4) {
+    return Math.round(explicit);
+  }
+  const gridCols = Number(cfg?.grid_options?.columns);
+  if (Number.isFinite(gridCols) && gridCols > 0) {
+    return Math.max(1, Math.min(4, Math.round(gridCols / 12)));
+  }
+  return cfg?.layout_mode === "side_by_side" ? 2 : 1;
 }
 
 function getAzStyle(az) {
@@ -306,7 +320,7 @@ class WpStatistikCard extends HTMLElement {
     this._config = null;
     this._hass = null;
 
-    // Ansicht: "erfassen" | "archiv"
+    // Ansicht im Tabs-Modus: "erfassen" | "archiv"
     this._view = "erfassen";
 
     // Erfassen-State
@@ -329,7 +343,7 @@ class WpStatistikCard extends HTMLElement {
     this._archiveError = null;
     this._archiveScope = "community"; // "mine" | "community"
     this._archiveType = "MAZ"; // "ALL" | "TAZ" | "WAZ" | "MAZ" | "JAZ" | "PAZ"
-    this._archiveSelectedPeriods = []; // leere Liste = alle Zeiträume des gewählten Typs
+    this._archiveSelectedPeriods = [];
     this._archiveInitDone = false;
     this._selectedEntryId = null;
     this._deleteConfirmId = null;
@@ -348,6 +362,8 @@ class WpStatistikCard extends HTMLElement {
   static getStubConfig() {
     return {
       title: "WP-Statistik Community",
+      layout_mode: "tabs",
+      card_width: 1,
       default_type: "MAZ",
       default_period_mode: "previous",
       umweltertrag_modus: false,
@@ -382,6 +398,8 @@ class WpStatistikCard extends HTMLElement {
       title: "WP-Statistik Community",
       api_url: DEFAULT_API_URL,
       tool_url: DEFAULT_TOOL_URL,
+      layout_mode: "tabs", // "tabs" | "side_by_side"
+      card_width: null,    // 1 | 2 | 3 | 4 (null = automatisch / grid_options)
       default_type: "MAZ",
       default_period_mode: "previous",
       umweltertrag_modus: false,
@@ -400,17 +418,23 @@ class WpStatistikCard extends HTMLElement {
     const preferred = String(this._config.default_type || "MAZ").toUpperCase();
     this._activeType = available.includes(preferred) ? preferred : (available[0] || "MAZ");
     this._periodMode = this._config.default_period_mode === "current" ? "current" : "previous";
-    if (!this._config.show_archive_tab && this._view === "archiv") {
+    if (this._config.show_archive_tab === false && this._view === "archiv") {
       this._view = "erfassen";
     }
     this._lastStateSignature = "";
-    this._render();
+
+    if (this._isSideBySide() && !this._archiveLoaded && !this._archiveLoading) {
+      this._loadArchive(false);
+    } else {
+      this._render();
+    }
   }
 
   set hass(hass) {
     this._hass = hass;
     if (!this._config) return;
-    if (this._view === "archiv") {
+    const sideBySide = this._isSideBySide();
+    if (!sideBySide && this._view === "archiv") {
       if (!this._rendered) this._render();
       return;
     }
@@ -425,14 +449,20 @@ class WpStatistikCard extends HTMLElement {
     }
   }
 
+  _isSideBySide() {
+    return this._config?.layout_mode === "side_by_side" && this._config?.show_archive_tab !== false;
+  }
+
   getCardSize() {
-    return 7;
+    return this._isSideBySide() ? 7 : 7;
   }
 
   getGridOptions() {
+    const w = getEffectiveCardWidth(this._config);
     return {
-      columns: 12,
+      columns: w * 12,
       min_columns: 6,
+      max_columns: 48,
       rows: "auto",
     };
   }
@@ -783,9 +813,11 @@ class WpStatistikCard extends HTMLElement {
           type: "ok",
           text: `${d.typ} (${d.zeitraumDisplay}) erfolgreich eingetragen! (${nowStr} Uhr)`,
         };
-        // Archiv-Cache leeren, damit der neue Eintrag im Archiv-Tab direkt sichtbar ist
         _sharedArchiveCache.delete(apiUrl);
         this._archiveLoaded = false;
+        if (this._isSideBySide()) {
+          this._loadArchive(true);
+        }
       } else {
         throw new Error(json?.message || `HTTP ${res.status}`);
       }
@@ -888,7 +920,6 @@ class WpStatistikCard extends HTMLElement {
   _initArchiveDefaults() {
     if (this._archiveInitDone) return;
     this._archiveInitDone = true;
-    // Smart-Default: MAZ + neuester vorhandener Monat
     const mazPeriods = [...new Set(
       this._archiveEntries.filter((e) => e.typ === "MAZ").map((e) => e.zeitraum)
     )].sort((a, b) => b.localeCompare(a));
@@ -1004,11 +1035,11 @@ class WpStatistikCard extends HTMLElement {
       `;
     }
 
-    const W = 420;
-    const H = 175;
+    const W = 440;
+    const H = 188;
     const padL = 34;
     const padR = 14;
-    const padT = 14;
+    const padT = 18;
     const padB = 26;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
@@ -1019,7 +1050,6 @@ class WpStatistikCard extends HTMLElement {
     let minX = Math.floor(Math.min(...ats, 0) - 1);
     let maxX = Math.ceil(Math.max(...ats, 4) + 1);
     if (maxX - minX < 6) { minX -= 2; maxX += 2; }
-    // Auf gerade 2-Grad-Schritte runden
     minX = Math.floor(minX / 2) * 2;
     maxX = Math.ceil(maxX / 2) * 2;
 
@@ -1033,6 +1063,7 @@ class WpStatistikCard extends HTMLElement {
     const gridStroke = isDarkTheme ? "rgba(148,163,184,0.22)" : "rgba(100,116,139,0.24)";
     const zeroStroke = isDarkTheme ? "rgba(148,163,184,0.68)" : "rgba(51,65,85,0.62)";
     const textFill = isDarkTheme ? "#94a3b8" : "#475569";
+    const haloColor = isDarkTheme ? "#1e293b" : "#f8fafc";
 
     const xStep = (maxX - minX) > 16 ? 4 : 2;
     let xLines = "";
@@ -1060,7 +1091,6 @@ class WpStatistikCard extends HTMLElement {
       `;
     }
 
-    // Im "Meine"-Modus eigene Punkte nach Temperatur verbinden
     let trendPath = "";
     if (this._archiveScope === "mine" && pts.length >= 2) {
       const sortedOwn = [...pts].sort((a, b) => a.aussenTemp - b.aussenTemp);
@@ -1068,7 +1098,6 @@ class WpStatistikCard extends HTMLElement {
       trendPath = `<path d="${dStr}" fill="none" stroke="${isDarkTheme ? "#60a5fa" : "#2563eb"}" stroke-width="1.6" stroke-dasharray="4,3" opacity="0.75" />`;
     }
 
-    // Eigene Punkte zuletzt zeichnen, damit sie immer oben liegen
     const orderedPts = [...pts].sort((a, b) => Number(this._isOwnEntry(a)) - Number(this._isOwnEntry(b)));
 
     const dots = orderedPts.map((p) => {
@@ -1088,7 +1117,7 @@ class WpStatistikCard extends HTMLElement {
             fill="${fill}"
             stroke="${isOwn || isSel ? ringStroke : (isDarkTheme ? "#0f172a" : "#fff")}"
             stroke-width="${isOwn || isSel ? 2 : 1.2}" />
-          ${isOwn ? `<text x="${cx.toFixed(1)}" y="${(cy - 8.5).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="${ringStroke}">Du</text>` : ""}
+          ${isOwn ? `<text x="${cx.toFixed(1)}" y="${(cy - 10.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${ringStroke}" style="paint-order:stroke;stroke:${haloColor};stroke-width:3px;stroke-linejoin:round;">Du</text>` : ""}
         </g>
       `;
     }).join("");
@@ -1138,7 +1167,10 @@ class WpStatistikCard extends HTMLElement {
     this._rendered = true;
     const cfg = this._config;
     const isDarkTheme = Boolean(this._hass?.themes?.darkMode);
-    const d = this._view === "erfassen" ? this._collectData() : null;
+    const sideBySide = this._isSideBySide();
+    const showErfassen = sideBySide || this._view === "erfassen";
+    const showArchiv = sideBySide || this._view === "archiv";
+    const d = showErfassen ? this._collectData() : null;
     const azStyle = d ? getAzStyle(d.azGesamt) : getAzStyle(null);
     const azColor = isDarkTheme ? azStyle.darkColor : azStyle.color;
 
@@ -1149,6 +1181,8 @@ class WpStatistikCard extends HTMLElement {
           font-family: var(--paper-font-body1_-_font-family, system-ui, -apple-system, sans-serif);
         }
         ha-card {
+          container-type: inline-size;
+          container-name: wpcard;
           padding: 14px 16px;
           color: var(--primary-text-color);
           background: var(--ha-card-background, var(--card-background-color, #fff));
@@ -1160,7 +1194,7 @@ class WpStatistikCard extends HTMLElement {
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          margin-bottom: 10px;
+          margin-bottom: 12px;
         }
         .title-wrap {
           display: flex;
@@ -1218,6 +1252,77 @@ class WpStatistikCard extends HTMLElement {
           background: var(--primary-color, #2563eb);
           color: #fff;
         }
+
+        /* Split-Layout (Nebeneinander) */
+        .split-layout {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+          gap: 16px;
+          align-items: start;
+        }
+        .split-pane {
+          min-width: 0;
+        }
+        .split-pane-right {
+          border-left: 1px solid var(--divider-color, rgba(127,127,127,0.22));
+          padding-left: 16px;
+        }
+        .pane-heading {
+          font-size: 11px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: var(--secondary-text-color);
+          margin-bottom: 8px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+
+        @container wpcard (max-width: 700px) {
+          .split-layout {
+            grid-template-columns: 1fr;
+            gap: 14px;
+          }
+          .split-pane-right {
+            border-left: none;
+            padding-left: 0;
+            border-top: 1px solid var(--divider-color, rgba(127,127,127,0.22));
+            padding-top: 14px;
+          }
+        }
+
+        /* Im breiten Tabs-Modus: KPIs mehrspaltig & Archiv zweispaltig */
+        .tabs-mode-archiv-grid {
+          display: block;
+        }
+        @container wpcard (min-width: 720px) {
+          .tabs-mode-kpis {
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+          }
+          .tabs-mode-kpis .kpi-box.span-full {
+            grid-column: auto !important;
+          }
+          .tabs-mode-archiv-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+            gap: 14px;
+            align-items: start;
+          }
+          .tabs-mode-archiv-grid .arch-list {
+            margin-top: 0 !important;
+            max-height: 330px;
+          }
+        }
+        @container wpcard (min-width: 1080px) {
+          .tabs-mode-kpis {
+            grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+          }
+          .split-layout {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+          }
+        }
+
         .pill-row {
           display: flex;
           flex-wrap: wrap;
@@ -1338,6 +1443,9 @@ class WpStatistikCard extends HTMLElement {
           border-radius: 8px;
           background: var(--secondary-background-color, rgba(127,127,127,0.08));
           border: 1px solid var(--divider-color, rgba(127,127,127,0.16));
+        }
+        .kpi-box.span-full {
+          grid-column: 1 / -1;
         }
         .kpi-label { font-size: 11px; color: var(--secondary-text-color); margin-bottom: 2px; }
         .kpi-val { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1656,7 +1764,7 @@ class WpStatistikCard extends HTMLElement {
           font-weight: 700;
         }
         .arch-detail {
-          margin-top: 8px;
+          margin-bottom: 8px;
           padding: 8px 10px;
           border-radius: 8px;
           font-size: 11.5px;
@@ -1677,24 +1785,37 @@ class WpStatistikCard extends HTMLElement {
               </div>
             </div>
           </div>
-          ${cfg.show_archive_tab !== false ? `
+          ${sideBySide ? `
+            <span class="info-chip">${escapeHtml(cfg.wp_typ || "LWWP")}</span>
+          ` : (cfg.show_archive_tab !== false ? `
             <div class="mode-switch">
               <button class="${this._view === "erfassen" ? "active" : ""}" data-view="erfassen">Erfassen</button>
               <button class="${this._view === "archiv" ? "active" : ""}" data-view="archiv">Archiv</button>
             </div>
-          ` : `<span class="info-chip">${escapeHtml(cfg.wp_typ || "LWWP")}</span>`}
+          ` : `<span class="info-chip">${escapeHtml(cfg.wp_typ || "LWWP")}</span>`)}
         </div>
 
-        ${this._view === "erfassen"
-          ? this._renderErfassenBody(d, azStyle, isDarkTheme)
-          : this._renderArchivBody(isDarkTheme)}
+        ${sideBySide ? `
+          <div class="split-layout">
+            <div class="split-pane">
+              <div class="pane-heading"><span>Erfassen &amp; Prüfen</span></div>
+              ${this._renderErfassenBody(d, azStyle, isDarkTheme, true)}
+            </div>
+            <div class="split-pane split-pane-right">
+              <div class="pane-heading"><span>Community-Archiv &amp; Vergleich</span></div>
+              ${this._renderArchivBody(isDarkTheme, true)}
+            </div>
+          </div>
+        ` : (this._view === "erfassen"
+          ? this._renderErfassenBody(d, azStyle, isDarkTheme, false)
+          : this._renderArchivBody(isDarkTheme, false))}
       </ha-card>
     `;
 
-    this._bindEvents(d);
+    this._bindEvents(d, showErfassen, showArchiv);
   }
 
-  _renderErfassenBody(d, azStyle, isDarkTheme) {
+  _renderErfassenBody(d, azStyle, isDarkTheme, isSideBySide) {
     const cfg = this._config;
     const visibleTypes = this._getVisibleTypes();
     const canSend = d.blockingErrors.length === 0 && !this._sending;
@@ -1732,6 +1853,9 @@ class WpStatistikCard extends HTMLElement {
         sub: "Starts / Zyklen",
       });
     }
+
+    const totalKpiCount = 2 + subKpis.length;
+    const isOddTotal = totalKpiCount % 2 === 1;
 
     return `
       <div class="pill-row">
@@ -1773,7 +1897,7 @@ class WpStatistikCard extends HTMLElement {
         </div>
       </div>
 
-      <div class="kpi-grid">
+      <div class="kpi-grid ${isSideBySide ? "" : "tabs-mode-kpis"}">
         <div class="kpi-box">
           <div class="kpi-label">Strom Gesamt</div>
           <div class="kpi-val">${fmtNum(d.stromGesamt, 1)} kWh</div>
@@ -1792,8 +1916,8 @@ class WpStatistikCard extends HTMLElement {
               : (d.mode === "split" ? `Hz ${fmtNum(d.waermeHeizen, 1)} · WW ${fmtNum(d.waermeWW, 1)}` : "Erzeugte Wärme")}
           </div>
         </div>
-        ${subKpis.map((k) => `
-          <div class="kpi-box">
+        ${subKpis.map((k, idx) => `
+          <div class="kpi-box ${isOddTotal && idx === subKpis.length - 1 ? "span-full" : ""}">
             <div class="kpi-label">${escapeHtml(k.title)}</div>
             <div class="kpi-val">${escapeHtml(k.val)}</div>
             <div class="kpi-sub">${escapeHtml(k.sub)}</div>
@@ -1847,7 +1971,7 @@ class WpStatistikCard extends HTMLElement {
     `;
   }
 
-  _renderArchivBody(isDarkTheme) {
+  _renderArchivBody(isDarkTheme, isSideBySide) {
     if (this._archiveLoading && !this._archiveLoaded) {
       return `<div class="alert info">Lade Community-Archiv …</div>`;
     }
@@ -1862,6 +1986,74 @@ class WpStatistikCard extends HTMLElement {
     const { periods, activeSel, filtered } = this._getFilteredArchive();
     const selEntry = filtered.find((e) => e.id === this._selectedEntryId) || null;
     const typeOptions = ["MAZ", "WAZ", "TAZ", "JAZ", "PAZ", "ALL"];
+
+    const detailBoxHtml = selEntry ? `
+      <div class="arch-detail">
+        <div style="display:flex;justify-content:space-between;gap:8px;font-weight:700;">
+          <span>${escapeHtml(selEntry.nickname || "Anonym")} · ${selEntry.typ} ${escapeHtml(formatPeriodDisplay(selEntry.typ, selEntry.zeitraum))}</span>
+          <button class="btn-link-sm" id="btn-close-detail">✕</button>
+        </div>
+        <div style="color:var(--secondary-text-color);margin-top:2px;">
+          ${escapeHtml(selEntry.wpTyp)}${selEntry.wpModell ? " · " + escapeHtml(selEntry.wpModell) : ""}${selEntry.wohngegend ? " · " + escapeHtml(selEntry.wohngegend) : ""}
+        </div>
+        <div style="margin-top:4px;">
+          <strong>AZ ${fmtNum(selEntry.azGesamt, 2)}</strong>
+          ${selEntry.azHeizen !== null ? ` (Hz ${fmtNum(selEntry.azHeizen, 2)}` : ""}
+          ${selEntry.azWW !== null ? ` / WW ${fmtNum(selEntry.azWW, 2)})` : (selEntry.azHeizen !== null ? ")" : "")}
+          · Strom ${fmtNum(selEntry.stromGesamt, 1)} kWh · Wärme ${fmtNum(selEntry.waermeGesamt, 1)} kWh
+          ${selEntry.kwhProQm !== null ? ` (${fmtNum(selEntry.kwhProQm, 1)} kWh/m²)` : ""}
+        </div>
+        <div style="margin-top:2px;color:var(--secondary-text-color);">
+          Ø AT: ${fmtNum(selEntry.aussenTemp, 1)} °C
+          ${selEntry.vlTemp !== null ? ` · VL/RL: ${fmtNum(selEntry.vlTemp, 1)}/${fmtNum(selEntry.rlTemp, 1)} °C` : ""}
+          ${selEntry.raumTemp !== null ? ` · RT: ${fmtNum(selEntry.raumTemp, 1)} °C` : ""}
+        </div>
+        ${selEntry.kommentar ? `<div style="margin-top:4px;font-style:italic;">„${escapeHtml(selEntry.kommentar)}“</div>` : ""}
+      </div>
+    ` : "";
+
+    const listHtml = `
+      <div class="arch-list" style="margin-top:${isSideBySide ? "6px" : "8px"};">
+        ${filtered.length === 0 ? `
+          <div class="scatter-empty" style="margin:0;">
+            ${this._archiveScope === "mine" && !this._config?.nickname
+              ? "Bitte Nickname im Karten-Editor eintragen, um eigene Einträge zu filtern."
+              : "Keine Einträge für diese Auswahl vorhanden."}
+          </div>
+        ` : filtered.slice(0, 40).map((e) => {
+          const st = getAzStyle(e.azGesamt);
+          const col = isDarkTheme ? st.darkColor : st.color;
+          const isOwn = this._isOwnEntry(e);
+          const isSel = this._selectedEntryId === e.id;
+          const isDelConf = this._deleteConfirmId === e.id;
+          return `
+            <div class="arch-row ${isOwn ? "own" : ""} ${isSel ? "selected" : ""}" data-entry-id="${escapeHtml(e.id)}">
+              <div class="arch-main">
+                <div class="arch-top">
+                  <span>${escapeHtml(e.nickname || "Anonym")}${isOwn ? " (Du)" : ""}</span>
+                  <span style="font-weight:500;font-size:11px;color:var(--secondary-text-color);">
+                    ${e.typ} · ${escapeHtml(formatPeriodDisplay(e.typ, e.zeitraum, true))}
+                  </span>
+                </div>
+                <div class="arch-sub">
+                  ${e.aussenTemp !== null ? `Ø ${fmtNum(e.aussenTemp, 1)} °C · ` : ""}${fmtNum(e.stromGesamt, 0)} / ${fmtNum(e.waermeGesamt, 0)} kWh${e.wpModell ? " · " + escapeHtml(e.wpModell) : ""}
+                </div>
+              </div>
+              <div class="arch-right">
+                <span class="az-pill" style="color:${col};background:${st.bg};border:1px solid ${st.border};">
+                  ${fmtNum(e.azGesamt, 2)}
+                </span>
+                ${isOwn ? `
+                  <button class="btn-del ${isDelConf ? "confirm" : ""}" data-del-id="${escapeHtml(e.id)}" title="Eigenen Eintrag löschen">
+                    ${this._deletingId === e.id ? "…" : (isDelConf ? "Löschen?" : "🗑️")}
+                  </button>
+                ` : ""}
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
 
     return `
       <div class="arch-toolbar">
@@ -1904,73 +2096,21 @@ class WpStatistikCard extends HTMLElement {
         <div class="alert ${this._archiveMsg.type}">${escapeHtml(this._archiveMsg.text)}</div>
       ` : ""}
 
-      ${this._renderScatterSvg(filtered, isDarkTheme)}
-
-      ${selEntry ? `
-        <div class="arch-detail">
-          <div style="display:flex;justify-content:space-between;gap:8px;font-weight:700;">
-            <span>${escapeHtml(selEntry.nickname || "Anonym")} · ${selEntry.typ} ${escapeHtml(formatPeriodDisplay(selEntry.typ, selEntry.zeitraum))}</span>
-            <button class="btn-link-sm" id="btn-close-detail">✕</button>
+      ${isSideBySide ? `
+        ${this._renderScatterSvg(filtered, isDarkTheme)}
+        ${detailBoxHtml}
+        ${listHtml}
+      ` : `
+        <div class="tabs-mode-archiv-grid">
+          <div>
+            ${this._renderScatterSvg(filtered, isDarkTheme)}
+            ${detailBoxHtml}
           </div>
-          <div style="color:var(--secondary-text-color);margin-top:2px;">
-            ${escapeHtml(selEntry.wpTyp)}${selEntry.wpModell ? " · " + escapeHtml(selEntry.wpModell) : ""}${selEntry.wohngegend ? " · " + escapeHtml(selEntry.wohngegend) : ""}
+          <div>
+            ${listHtml}
           </div>
-          <div style="margin-top:4px;">
-            <strong>AZ ${fmtNum(selEntry.azGesamt, 2)}</strong>
-            ${selEntry.azHeizen !== null ? ` (Hz ${fmtNum(selEntry.azHeizen, 2)}` : ""}
-            ${selEntry.azWW !== null ? ` / WW ${fmtNum(selEntry.azWW, 2)})` : (selEntry.azHeizen !== null ? ")" : "")}
-            · Strom ${fmtNum(selEntry.stromGesamt, 1)} kWh · Wärme ${fmtNum(selEntry.waermeGesamt, 1)} kWh
-            ${selEntry.kwhProQm !== null ? ` (${fmtNum(selEntry.kwhProQm, 1)} kWh/m²)` : ""}
-          </div>
-          <div style="margin-top:2px;color:var(--secondary-text-color);">
-            Ø AT: ${fmtNum(selEntry.aussenTemp, 1)} °C
-            ${selEntry.vlTemp !== null ? ` · VL/RL: ${fmtNum(selEntry.vlTemp, 1)}/${fmtNum(selEntry.rlTemp, 1)} °C` : ""}
-            ${selEntry.raumTemp !== null ? ` · RT: ${fmtNum(selEntry.raumTemp, 1)} °C` : ""}
-          </div>
-          ${selEntry.kommentar ? `<div style="margin-top:4px;font-style:italic;">„${escapeHtml(selEntry.kommentar)}“</div>` : ""}
         </div>
-      ` : ""}
-
-      <div class="arch-list" style="margin-top:8px;">
-        ${filtered.length === 0 ? `
-          <div class="scatter-empty" style="margin:0;">
-            ${this._archiveScope === "mine" && !this._config?.nickname
-              ? "Bitte Nickname im Karten-Editor eintragen, um eigene Einträge zu filtern."
-              : "Keine Einträge für diese Auswahl vorhanden."}
-          </div>
-        ` : filtered.slice(0, 40).map((e) => {
-          const st = getAzStyle(e.azGesamt);
-          const col = isDarkTheme ? st.darkColor : st.color;
-          const isOwn = this._isOwnEntry(e);
-          const isSel = this._selectedEntryId === e.id;
-          const isDelConf = this._deleteConfirmId === e.id;
-          return `
-            <div class="arch-row ${isOwn ? "own" : ""} ${isSel ? "selected" : ""}" data-entry-id="${escapeHtml(e.id)}">
-              <div class="arch-main">
-                <div class="arch-top">
-                  <span>${escapeHtml(e.nickname || "Anonym")}${isOwn ? " (Du)" : ""}</span>
-                  <span style="font-weight:500;font-size:11px;color:var(--secondary-text-color);">
-                    ${e.typ} · ${escapeHtml(formatPeriodDisplay(e.typ, e.zeitraum, true))}
-                  </span>
-                </div>
-                <div class="arch-sub">
-                  ${e.aussenTemp !== null ? `Ø ${fmtNum(e.aussenTemp, 1)} °C · ` : ""}${fmtNum(e.stromGesamt, 0)} / ${fmtNum(e.waermeGesamt, 0)} kWh${e.wpModell ? " · " + escapeHtml(e.wpModell) : ""}
-                </div>
-              </div>
-              <div class="arch-right">
-                <span class="az-pill" style="color:${col};background:${st.bg};border:1px solid ${st.border};">
-                  ${fmtNum(e.azGesamt, 2)}
-                </span>
-                ${isOwn ? `
-                  <button class="btn-del ${isDelConf ? "confirm" : ""}" data-del-id="${escapeHtml(e.id)}" title="Eigenen Eintrag löschen">
-                    ${this._deletingId === e.id ? "…" : (isDelConf ? "Löschen?" : "🗑️")}
-                  </button>
-                ` : ""}
-              </div>
-            </div>
-          `;
-        }).join("")}
-      </div>
+      `}
     `;
   }
 
@@ -2069,8 +2209,8 @@ class WpStatistikCard extends HTMLElement {
     `;
   }
 
-  _bindEvents(d) {
-    // Ansicht wechseln (Erfassen <-> Archiv)
+  _bindEvents(d, showErfassen, showArchiv) {
+    // Ansicht wechseln (nur im Tabs-Modus vorhanden)
     this.shadowRoot.querySelectorAll("[data-view]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextView = btn.dataset.view;
@@ -2086,7 +2226,7 @@ class WpStatistikCard extends HTMLElement {
       });
     });
 
-    if (this._view === "erfassen") {
+    if (showErfassen) {
       this.shadowRoot.querySelectorAll("[data-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
           this._activeType = btn.dataset.tab;
@@ -2164,99 +2304,98 @@ class WpStatistikCard extends HTMLElement {
           window.open(this._buildMagicUrl(this._collectData()), "_blank", "noopener");
         });
       }
-      return;
     }
 
-    // Archiv-Events
-    this.shadowRoot.querySelectorAll("[data-scope]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        this._archiveScope = btn.dataset.scope;
-        this._selectedEntryId = null;
-        this._archiveMsg = null;
-        if (this._archiveScope === "mine") {
-          this._archiveSelectedPeriods = [];
-        } else {
-          // Community-Standard: neuesten Monat des aktiven Typs waehlen
-          const typed = this._getArchiveScopedAndTyped();
-          const periods = this._getArchiveAvailablePeriods(typed);
-          this._archiveSelectedPeriods = periods.length > 0 ? [periods[0][0]] : [];
-        }
-        this._render();
+    if (showArchiv) {
+      this.shadowRoot.querySelectorAll("[data-scope]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this._archiveScope = btn.dataset.scope;
+          this._selectedEntryId = null;
+          this._archiveMsg = null;
+          if (this._archiveScope === "mine") {
+            this._archiveSelectedPeriods = [];
+          } else {
+            const typed = this._getArchiveScopedAndTyped();
+            const periods = this._getArchiveAvailablePeriods(typed);
+            this._archiveSelectedPeriods = periods.length > 0 ? [periods[0][0]] : [];
+          }
+          this._render();
+        });
       });
-    });
 
-    this.shadowRoot.querySelectorAll("[data-arch-type]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        this._archiveType = btn.dataset.archType;
-        this._selectedEntryId = null;
-        if (this._archiveScope === "community" && this._archiveType !== "ALL") {
-          const typed = this._getArchiveScopedAndTyped();
-          const periods = this._getArchiveAvailablePeriods(typed);
-          this._archiveSelectedPeriods = periods.length > 0 ? [periods[0][0]] : [];
-        } else {
-          this._archiveSelectedPeriods = [];
-        }
-        this._render();
+      this.shadowRoot.querySelectorAll("[data-arch-type]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this._archiveType = btn.dataset.archType;
+          this._selectedEntryId = null;
+          if (this._archiveScope === "community" && this._archiveType !== "ALL") {
+            const typed = this._getArchiveScopedAndTyped();
+            const periods = this._getArchiveAvailablePeriods(typed);
+            this._archiveSelectedPeriods = periods.length > 0 ? [periods[0][0]] : [];
+          } else {
+            this._archiveSelectedPeriods = [];
+          }
+          this._render();
+        });
       });
-    });
 
-    this.shadowRoot.querySelectorAll("[data-arch-period]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const p = btn.dataset.archPeriod;
-        if (p === "__ALL__") {
-          this._archiveSelectedPeriods = [];
-        } else if (this._archiveSelectedPeriods.includes(p)) {
-          this._archiveSelectedPeriods = this._archiveSelectedPeriods.filter((x) => x !== p);
-        } else {
-          this._archiveSelectedPeriods = [...this._archiveSelectedPeriods, p];
-        }
-        this._selectedEntryId = null;
-        this._render();
+      this.shadowRoot.querySelectorAll("[data-arch-period]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const p = btn.dataset.archPeriod;
+          if (p === "__ALL__") {
+            this._archiveSelectedPeriods = [];
+          } else if (this._archiveSelectedPeriods.includes(p)) {
+            this._archiveSelectedPeriods = this._archiveSelectedPeriods.filter((x) => x !== p);
+          } else {
+            this._archiveSelectedPeriods = [...this._archiveSelectedPeriods, p];
+          }
+          this._selectedEntryId = null;
+          this._render();
+        });
       });
-    });
 
-    const reloadBtn = this.shadowRoot.getElementById("btn-arch-reload");
-    if (reloadBtn) reloadBtn.addEventListener("click", () => this._loadArchive(true));
+      const reloadBtn = this.shadowRoot.getElementById("btn-arch-reload");
+      if (reloadBtn) reloadBtn.addEventListener("click", () => this._loadArchive(true));
 
-    const openArchWeb = this.shadowRoot.getElementById("btn-open-arch-web");
-    if (openArchWeb) {
-      openArchWeb.addEventListener("click", () => {
-        window.open(this._config?.tool_url || DEFAULT_TOOL_URL, "_blank", "noopener");
+      const openArchWeb = this.shadowRoot.getElementById("btn-open-arch-web");
+      if (openArchWeb) {
+        openArchWeb.addEventListener("click", () => {
+          window.open(this._config?.tool_url || DEFAULT_TOOL_URL, "_blank", "noopener");
+        });
+      }
+
+      const closeDet = this.shadowRoot.getElementById("btn-close-detail");
+      if (closeDet) {
+        closeDet.addEventListener("click", () => {
+          this._selectedEntryId = null;
+          this._render();
+        });
+      }
+
+      this.shadowRoot.querySelectorAll("[data-pt-id]").forEach((pt) => {
+        pt.addEventListener("click", () => {
+          const id = pt.dataset.ptId;
+          this._selectedEntryId = this._selectedEntryId === id ? null : id;
+          this._render();
+        });
+      });
+
+      this.shadowRoot.querySelectorAll("[data-entry-id]").forEach((row) => {
+        row.addEventListener("click", (ev) => {
+          if (ev.target.closest("[data-del-id]")) return;
+          const id = row.dataset.entryId;
+          this._selectedEntryId = this._selectedEntryId === id ? null : id;
+          this._render();
+        });
+      });
+
+      this.shadowRoot.querySelectorAll("[data-del-id]").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const entry = this._archiveEntries.find((e) => e.id === btn.dataset.delId);
+          if (entry) this._handleDeleteEntry(entry);
+        });
       });
     }
-
-    const closeDet = this.shadowRoot.getElementById("btn-close-detail");
-    if (closeDet) {
-      closeDet.addEventListener("click", () => {
-        this._selectedEntryId = null;
-        this._render();
-      });
-    }
-
-    this.shadowRoot.querySelectorAll("[data-pt-id]").forEach((pt) => {
-      pt.addEventListener("click", () => {
-        const id = pt.dataset.ptId;
-        this._selectedEntryId = this._selectedEntryId === id ? null : id;
-        this._render();
-      });
-    });
-
-    this.shadowRoot.querySelectorAll("[data-entry-id]").forEach((row) => {
-      row.addEventListener("click", (ev) => {
-        if (ev.target.closest("[data-del-id]")) return;
-        const id = row.dataset.entryId;
-        this._selectedEntryId = this._selectedEntryId === id ? null : id;
-        this._render();
-      });
-    });
-
-    this.shadowRoot.querySelectorAll("[data-del-id]").forEach((btn) => {
-      btn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const entry = this._archiveEntries.find((e) => e.id === btn.dataset.delId);
-        if (entry) this._handleDeleteEntry(entry);
-      });
-    });
   }
 }
 
@@ -2311,6 +2450,36 @@ class WpStatistikCardEditor extends HTMLElement {
     this._emitConfig();
   }
 
+  _setCardWidth(w) {
+    const num = Math.max(1, Math.min(4, Number(w) || 1));
+    const nextGrid = {
+      ...(this._config.grid_options || {}),
+      columns: num * 12,
+      rows: this._config.grid_options?.rows || "auto",
+    };
+    this._config = { ...this._config, card_width: num, grid_options: nextGrid };
+    this._emitConfig();
+    this._render();
+  }
+
+  _setLayoutMode(mode) {
+    const nextMode = mode === "side_by_side" ? "side_by_side" : "tabs";
+    const updates = { layout_mode: nextMode };
+    // Beim Wechsel auf Nebeneinander sinnvoll direkt mindestens Breite 2 setzen, falls noch 1
+    if (nextMode === "side_by_side" && getEffectiveCardWidth(this._config) < 2) {
+      updates.card_width = 2;
+      updates.grid_options = {
+        ...(this._config.grid_options || {}),
+        columns: 24,
+        rows: this._config.grid_options?.rows || "auto",
+      };
+      updates.show_archive_tab = true;
+    }
+    this._config = { ...this._config, ...updates };
+    this._emitConfig();
+    this._render();
+  }
+
   _setPeriodEntity(typ, fieldKey, entityId) {
     const periods = { ...(this._config.periods || {}) };
     const current = { ...(periods[typ] || {}) };
@@ -2338,6 +2507,8 @@ class WpStatistikCardEditor extends HTMLElement {
     const hasNativePicker = Boolean(customElements.get("ha-entity-picker"));
     const sensorIds = hasNativePicker ? [] : this._getAllSensorEntities();
     const pc = (cfg.periods && cfg.periods[this._sensorTab]) || {};
+    const effWidth = getEffectiveCardWidth(cfg);
+    const layoutMode = cfg.layout_mode === "side_by_side" ? "side_by_side" : "tabs";
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -2397,6 +2568,27 @@ class WpStatistikCardEditor extends HTMLElement {
           border-color: var(--primary-color, #2563eb);
           color: #fff;
           font-weight: 600;
+        }
+        .seg-row {
+          display: flex;
+          gap: 6px;
+        }
+        .seg-row button {
+          flex: 1;
+          padding: 8px 6px;
+          border-radius: 8px;
+          border: 1px solid var(--divider-color, rgba(127,127,127,0.4));
+          background: transparent;
+          color: var(--secondary-text-color);
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          font-family: inherit;
+        }
+        .seg-row button.active {
+          background: var(--primary-color, #2563eb);
+          border-color: var(--primary-color, #2563eb);
+          color: #fff;
         }
         .switch-row {
           display: flex;
@@ -2546,6 +2738,31 @@ class WpStatistikCardEditor extends HTMLElement {
 
       ${this._editorSection === "optionen" ? `
         <div class="grid">
+          <div class="field full">
+            <label>Ansichts-Modus (Erfassen &amp; Archiv)</label>
+            <div class="seg-row">
+              <button type="button" class="${layoutMode === "tabs" ? "active" : ""}" data-lmode="tabs">
+                🔀 Umschaltbar (Tabs)
+              </button>
+              <button type="button" class="${layoutMode === "side_by_side" ? "active" : ""}" data-lmode="side_by_side">
+                ◫ Nebeneinander
+              </button>
+            </div>
+            <div class="hint">Bei <em>Nebeneinander</em> werden Erfassen (links) und Archiv/Diagramm (rechts) gleichzeitig angezeigt; auf schmalen Displays stapeln sie sich automatisch untereinander.</div>
+          </div>
+
+          <div class="field full">
+            <label>Kartenbreite (1–4 Spalten im HA Sections-Layout)</label>
+            <div class="seg-row">
+              ${[1, 2, 3, 4].map((w) => `
+                <button type="button" class="${effWidth === w ? "active" : ""}" data-cwidth="${w}">
+                  ${w} ${w === 1 ? "(Standard)" : w === 2 ? "(Ideal Split)" : w === 3 ? "(Breit)" : "(Voll)"}
+                </button>
+              `).join("")}
+            </div>
+            <div class="hint">Setzt die Grid-Breite auf ${effWidth * 12} Spalten. Tipp: Im Dashboard-Abschnitt (Section) die Spaltenbreite ggf. ebenfalls auf mindestens ${effWidth} stellen.</div>
+          </div>
+
           <div class="field">
             <label>Kartentitel</label>
             <input type="text" data-root="title" value="${escapeHtml(cfg.title || "WP-Statistik Community")}" />
@@ -2576,7 +2793,7 @@ class WpStatistikCardEditor extends HTMLElement {
             <label class="switch-row">
               <input type="checkbox" data-check="show_archive_tab" ${cfg.show_archive_tab !== false ? "checked" : ""} />
               <div>
-                <strong>Archiv-Tab &amp; Streudiagramm anzeigen</strong>
+                <strong>Archiv &amp; Streudiagramm anzeigen</strong>
                 <div class="hint">Ermöglicht den direkten Vergleich deiner eigenen und der Community-Einträge direkt auf der Karte.</div>
               </div>
             </label>
@@ -2631,6 +2848,14 @@ class WpStatistikCardEditor extends HTMLElement {
         this._sensorTab = btn.dataset.stab;
         this._render();
       });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-lmode]").forEach((btn) => {
+      btn.addEventListener("click", () => this._setLayoutMode(btn.dataset.lmode));
+    });
+
+    this.shadowRoot.querySelectorAll("[data-cwidth]").forEach((btn) => {
+      btn.addEventListener("click", () => this._setCardWidth(btn.dataset.cwidth));
     });
 
     this.shadowRoot.querySelectorAll("[data-root]").forEach((el) => {
