@@ -92,5 +92,6 @@ periods:
 - Anonyme DACH-PLZ-Karte für Deutschland (zweistellige PLZ-Leitbereiche), Österreich und Schweiz mit Regionsfilter.
 - Sechs Community-Kennzahlen und interaktiver WP-Typ-Vergleich.
 - Data Explorer mit X-Achsen-Auswahl (Außentemperatur, Vorlauf, Temperaturhub), Farbcodierung und optionaler OLS-Trendlinie.
+- Archivfilter für WP-Typ, Wärmeverteilung, Messmethode, Forum und Freitextsuche sowie Datumsbereich für TAZ.
 - Schnellfilter für externen Wärmemengenzähler und Einträge ohne Zuheizung.
 - Bestehende Erfassung, Sensorberechnung und Archiv-API bleiben unverändert.
