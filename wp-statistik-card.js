@@ -1661,6 +1661,13 @@ class WpStatistikCard extends HTMLElement {
   // ---- Archiv-Logik ----
 
   _normalizeArchiveRow(row) {
+    const typ = String(row.typ || "MAZ").trim().toUpperCase();
+    const zeitraum = String(row.zeitraum || "").trim();
+    let periodKey = zeitraum;
+    if (typ === "TAZ") {
+      const dateMatch = zeitraum.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+      if (dateMatch) periodKey = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
+    }
     const stromGes = parseArchiveNum(row.stromGesamt);
     const waermeGes = parseArchiveNum(row.waermeGesamt);
     let azGes = parseArchiveNum(row.azGesamt);
@@ -1674,8 +1681,9 @@ class WpStatistikCard extends HTMLElement {
     return {
       id: String(row.id || ""),
       timestamp: String(row.timestamp || ""),
-      typ: String(row.typ || "MAZ").trim().toUpperCase(),
-      zeitraum: String(row.zeitraum || "").trim(),
+      typ,
+      zeitraum,
+      periodKey,
       nickname: String(row.nickname || "").trim(),
       wohngegend: String(row.wohngegend || "").trim(),
       forum: String(row.forum || "").trim(),
@@ -1808,7 +1816,7 @@ class WpStatistikCard extends HTMLElement {
 
     const periodRows = useTazRange
       ? typed.filter((e) => {
-          const key = String(e.zeitraum || "");
+          const key = String(e.periodKey || e.zeitraum || "");
           return (!this._archiveTazFrom || key >= this._archiveTazFrom) &&
             (!this._archiveTazTo || key <= this._archiveTazTo);
         })
@@ -3644,6 +3652,8 @@ class WpStatistikCard extends HTMLElement {
       this.shadowRoot.querySelectorAll("[data-arch-period]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const p = btn.dataset.archPeriod;
+          this._archiveTazFrom = "";
+          this._archiveTazTo = "";
           if (p === "__ALL__") {
             this._archiveSelectedPeriods = [];
           } else if (this._archiveSelectedPeriods.includes(p)) {
