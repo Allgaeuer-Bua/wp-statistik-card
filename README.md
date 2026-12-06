@@ -6,7 +6,7 @@
 
 Home Assistant Lovelace Custom Card für das forenübergreifende **[WP-Statistik & Community-Archiv](https://allgaeuer-bua.github.io/wp-statistik/)**.
 
-Lies deine Wärmepumpen-Sensoren (**TAZ, WAZ, MAZ, JAZ, PAZ**) direkt aus Home Assistant aus, prüfe Arbeitszahl, Spreizung (`ΔT`) und spezifischen Wärmebedarf (`kWh/m²`) live auf dem Dashboard und übermittle deine Werte per Knopfdruck ins Community-Archiv – inklusive integriertem **Archiv-Tab mit Streudiagramm**.
+Lies deine Wärmepumpen-Sensoren (**TAZ, WAZ, MAZ, JAZ, PAZ**) direkt aus Home Assistant aus, prüfe Arbeitszahl, Spreizung (`ΔT`) und spezifischen Wärmebedarf (`kWh/m²`) live auf dem Dashboard und übermittle deine Werte per Knopfdruck ins Community-Archiv – inklusive integriertem **Archiv-Tab mit Data Explorer, DACH-PLZ-Karte und erweiterten Community-Kennzahlen**.
 
 ![WP-Statistik Community Card Vorschau](images/preview.png)
 
@@ -83,3 +83,14 @@ periods:
 
 - 🌐 **Online-Generator & Community-Archiv:** https://allgaeuer-bua.github.io/wp-statistik/
 - 🐛 **Fehler & Ideen:** Bitte direkt über [GitHub Issues](https://github.com/allgaeuer-bua/wp-statistik-card/issues) melden.
+
+
+## Versionshinweise
+
+### v1.4.1
+- Community-Archiv an das Webtool v1.4 angeglichen.
+- Anonyme DACH-PLZ-Karte für Deutschland (zweistellige PLZ-Leitbereiche), Österreich und Schweiz mit Regionsfilter.
+- Sechs Community-Kennzahlen und interaktiver WP-Typ-Vergleich.
+- Data Explorer mit X-Achsen-Auswahl (Außentemperatur, Vorlauf, Temperaturhub), Farbcodierung und optionaler OLS-Trendlinie.
+- Schnellfilter für externen Wärmemengenzähler und Einträge ohne Zuheizung.
+- Bestehende Erfassung, Sensorberechnung und Archiv-API bleiben unverändert.
