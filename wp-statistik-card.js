@@ -3329,39 +3329,39 @@ class WpStatistikCard extends HTMLElement {
         <label class="arch-filter-field">WP-Typ
           <select data-arch-filter="wpTyp">
             <option value="ALL"${this._archiveWpTypeFilter === "ALL" || !this._archiveWpTypeFilter ? " selected" : ""}>Alle WP-Typen</option>
-            ${WP_TYPEN.map((type) => \`<option value="${type}"${this._archiveWpTypeFilter === type ? " selected" : ""}>${type}</option>\`).join("")}
+            ${WP_TYPEN.map((type) => `<option value="${type}"${this._archiveWpTypeFilter === type ? " selected" : ""}>${type}</option>`).join("")}
           </select>
         </label>
         <label class="arch-filter-field">Verteilung
           <select data-arch-filter="verteilung">
             <option value="ALL"${this._archiveDistributionFilter === "ALL" ? " selected" : ""}>Alle Verteilungen</option>
-            ${VERTEILUNGEN.map((value) => \`<option value="${escapeHtml(value)}"${this._archiveDistributionFilter === value ? " selected" : ""}>${escapeHtml(value)}</option>\`).join("")}
+            ${VERTEILUNGEN.map((value) => `<option value="${escapeHtml(value)}"${this._archiveDistributionFilter === value ? " selected" : ""}>${escapeHtml(value)}</option>`).join("")}
           </select>
         </label>
         <label class="arch-filter-field">Messmethode
           <select data-arch-filter="messmethode">
             <option value="ALL"${this._archiveMessFilter === "ALL" ? " selected" : ""}>Alle Messmethoden</option>
-            ${MESSMETHODEN.map((method) => \`<option value="${method.value}"${this._archiveMessFilter === method.value ? " selected" : ""}>${escapeHtml(method.label)}</option>\`).join("")}
+            ${MESSMETHODEN.map((method) => `<option value="${method.value}"${this._archiveMessFilter === method.value ? " selected" : ""}>${escapeHtml(method.label)}</option>`).join("")}
           </select>
         </label>
         <label class="arch-filter-field">Forum
           <select data-arch-filter="forum">
             <option value="ALL"${this._archiveForumFilter === "ALL" ? " selected" : ""}>Alle Foren</option>
-            ${[...new Set(this._archiveEntries.flatMap((e) => e.forumList))].sort((a, b) => a.localeCompare(b, "de")).map((forum) => \`<option value="${escapeHtml(forum)}"${this._archiveForumFilter === forum ? " selected" : ""}>${escapeHtml(forum)}</option>\`).join("")}
+            ${[...new Set(this._archiveEntries.flatMap((e) => e.forumList))].sort((a, b) => a.localeCompare(b, "de")).map((forum) => `<option value="${escapeHtml(forum)}"${this._archiveForumFilter === forum ? " selected" : ""}>${escapeHtml(forum)}</option>`).join("")}
           </select>
         </label>
         <label class="arch-filter-field arch-search-field">Suche
           <input type="search" id="arch-search" value="${escapeHtml(this._archiveSearch)}" placeholder="Nickname, Modell, Region …" />
         </label>
       </div>
-      ${this._archiveType === "TAZ" ? \`
+      ${this._archiveType === "TAZ" ? `
         <div class="arch-date-range">
           <span>TAZ-Zeitraum eingrenzen</span>
           <label>Von <input type="date" id="arch-taz-from" value="${escapeHtml(this._archiveTazFrom)}" /></label>
           <label>Bis <input type="date" id="arch-taz-to" value="${escapeHtml(this._archiveTazTo)}" /></label>
-          ${(this._archiveTazFrom || this._archiveTazTo) ? \`<button type="button" class="btn-secondary" data-arch-clear-taz>Bereich löschen</button>\` : ""}
+          ${(this._archiveTazFrom || this._archiveTazTo) ? `<button type="button" class="btn-secondary" data-arch-clear-taz>Bereich löschen</button>` : ""}
         </div>
-      \` : ""}
+      ` : ""}
 
       <div class="arch-quick-row">
         <button type="button" class="p-chip ${this._archiveExternalOnly ? "active" : ""}" data-arch-quick="extern">🔬 Nur externer WMZ</button>
