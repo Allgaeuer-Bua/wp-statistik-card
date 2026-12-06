@@ -1806,7 +1806,9 @@ class WpStatistikCard extends HTMLElement {
       return true;
     });
 
-    const compareRows = quickFiltered;
+    const compareRows = this._archivePlzFilter
+      ? quickFiltered.filter((e) => e.plzKey === this._archivePlzFilter)
+      : quickFiltered;
     const mapEntries = this._archiveWpTypeFilter
       ? quickFiltered.filter((e) => e.wpTyp === this._archiveWpTypeFilter)
       : quickFiltered;
@@ -3003,18 +3005,24 @@ class WpStatistikCard extends HTMLElement {
     `;
   }
 
-  _renderArchiveStats(rows, compareRows) {
+  _renderArchiveStats(rows, compareRows, isDarkTheme) {
     const validAz = rows.map((e) => e.azGesamt).filter((v) => v !== null && v > 0).sort((a, b) => a - b);
     const avgAz = validAz.length ? validAz.reduce((sum, v) => sum + v, 0) / validAz.length : null;
-    const totalStrom = rows.reduce((sum, e) => sum + (e.stromGesamt > 0 ? e.stromGesamt : 0), 0);
-    const totalWaerme = rows.reduce((sum, e) => sum + (e.waermeGesamt > 0 ? e.waermeGesamt : 0), 0);
+    let totalStrom = 0;
+    let totalWaerme = 0;
+    rows.forEach((e) => {
+      if (e.stromGesamt > 0 && e.waermeGesamt > 0) {
+        totalStrom += e.stromGesamt;
+        totalWaerme += e.waermeGesamt;
+      }
+    });
     const weightedAz = totalStrom > 0 && totalWaerme > 0 ? totalWaerme / totalStrom : null;
     const q20 = archiveQuantile(validAz, 0.20);
     const median = archiveQuantile(validAz, 0.50);
     const q80 = archiveQuantile(validAz, 0.80);
     const stromQm = rows.map((e) => e.stromProQm).filter((v) => v !== null && v > 0);
     const waermeQm = rows.map((e) => e.kwhProQm).filter((v) => v !== null && v > 0);
-    const wwShare = rows.map((e) => e.wwAnteil).filter((v) => v !== null && v >= 0);
+    const wwShare = rows.map((e) => e.wwAnteil).filter((v) => v !== null && v >= 0 && v <= 100);
     const avg = (values) => values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
     const card = (label, value, sub) =>
       '<div class="arch-kpi"><div class="arch-kpi-label">' + label + '</div>' +
@@ -3034,10 +3042,13 @@ class WpStatistikCard extends HTMLElement {
       const subset = compareRows.filter((e) => e.wpTyp === type && e.azGesamt !== null && e.azGesamt > 0);
       const mean = subset.length ? subset.reduce((sum, e) => sum + e.azGesamt, 0) / subset.length : null;
       const style = getAzStyle(mean);
+      const badgeColor = isDarkTheme ? style.darkColor : style.color;
+      const badgeBg = isDarkTheme ? style.darkBg : style.bg;
+      const badgeBorder = isDarkTheme ? style.darkBorder : style.border;
       const active = this._archiveWpTypeFilter === type ? " active" : "";
       return '<button type="button" class="arch-wptyp' + active + '" data-arch-wptyp="' + type + '">' +
-        '<strong>' + type + '</strong><span class="az-pill" style="color:' + style.color +
-        ';background:' + style.bg + ';border:1px solid ' + style.border + ';">Ø ' + fmtNum(mean, 2) +
+        '<strong>' + type + '</strong><span class="az-pill" style="color:' + badgeColor +
+        ';background:' + badgeBg + ';border:1px solid ' + badgeBorder + ';">Ø ' + fmtNum(mean, 2) +
         '</span><span class="arch-kpi-sub">(' + subset.length + ')</span></button>';
     }).join("");
 
@@ -3245,7 +3256,7 @@ class WpStatistikCard extends HTMLElement {
         <div class="alert ${this._archiveMsg.type}">${escapeHtml(this._archiveMsg.text)}</div>
       ` : ""}
 
-      ${this._renderArchiveStats(filtered, compareRows)}
+      ${this._renderArchiveStats(filtered, compareRows, isDarkTheme)}
 
       <div class="arch-quick-row">
         <button type="button" class="p-chip ${this._archiveExternalOnly ? "active" : ""}" data-arch-quick="extern">🔬 Nur externer WMZ</button>
