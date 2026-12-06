@@ -3543,7 +3543,22 @@ class WpStatistikCardEditor extends HTMLElement {
           color: #fff;
         }
         .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .grid.sensor-grid { grid-template-columns: 1fr; gap: 12px; }
         @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
+        .entity-id-preview {
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          font-size: 11px;
+          color: var(--secondary-text-color);
+          padding: 2px 6px;
+          border-radius: 5px;
+          background: rgba(127, 127, 127, 0.08);
+          word-break: break-all;
+          margin-top: 2px;
+        }
+        .entity-id-preview.empty {
+          opacity: 0.65;
+          font-family: inherit;
+        }
         .field { display: flex; flex-direction: column; gap: 4px; }
         .field.full { grid-column: 1 / -1; }
         label { font-size: 12px; font-weight: 600; color: var(--secondary-text-color); }
@@ -3767,7 +3782,7 @@ class WpStatistikCardEditor extends HTMLElement {
           <div class="info-box">
             <strong>Ohne eigene Helfer oder YAML:</strong> Wähle einmalig deine normalen <strong>Gesamtzähler (kWh)</strong> und Temperatursensoren aus. Die Karte berechnet <strong>TAZ, WAZ, MAZ, JAZ und PAZ</strong> – inklusive <em>Gestern, Vorwoche, Vormonat, Vorjahr, Min/Max AT</em> und Blättern in die Vergangenheit (◀ / ▶) – automatisch aus der Home-Assistant-Langzeitstatistik.
           </div>
-          <div class="grid">
+          <div class="grid sensor-grid">
             <div class="group-title">Getrennt: Heizen &amp; Warmwasser (Gesamtzähler)</div>
             ${BASE_SENSOR_FIELDS.filter((f) => f.group === "split").map((f) => this._renderEntityField(f, bs[f.key] || "", hasNativePicker, "base")).join("")}
             <div class="group-title">Alternativ: Nur Gesamtwerte (Gesamtzähler)</div>
@@ -3848,7 +3863,7 @@ class WpStatistikCardEditor extends HTMLElement {
             </div>
           `}
 
-          <div class="grid">
+          <div class="grid sensor-grid">
             <div class="group-title">${this._sensorPeriodSlot === "previous" ? "Optional: Einzelne Vorperioden-Sensoren (überschreiben Snapshot)" : "Getrennt: Heizen & Warmwasser"}</div>
             ${SENSOR_FIELDS.filter((f) => f.group === "split").map((f) => this._renderEntityField(f, activePc[f.key] || "", hasNativePicker, "period")).join("")}
             <div class="group-title">Alternativ: Nur Gesamtwerte</div>
@@ -3981,6 +3996,10 @@ class WpStatistikCardEditor extends HTMLElement {
   }
 
   _renderEntityField(f, val, hasNativePicker, target) {
+    const cleanVal = String(val || "").trim();
+    const previewHtml = cleanVal
+      ? `<div class="entity-id-preview" data-preview-for="${target}:${f.key}">Entity: ${escapeHtml(cleanVal)}</div>`
+      : `<div class="entity-id-preview empty" data-preview-for="${target}:${f.key}">Kein Sensor gewählt</div>`;
     if (hasNativePicker) {
       return `
         <div class="field">
@@ -3988,16 +4007,18 @@ class WpStatistikCardEditor extends HTMLElement {
             label="${escapeHtml(f.label)}"
             data-entity-field="${f.key}"
             data-entity-target="${target}"
-            value="${escapeHtml(val)}"
+            value="${escapeHtml(cleanVal)}"
             allow-custom-entity
           ></ha-entity-picker>
+          ${previewHtml}
         </div>
       `;
     }
     return `
       <div class="field">
         <label>${escapeHtml(f.label)}</label>
-        <input type="text" list="ha-sensor-list" data-entity-input="${f.key}" data-entity-target="${target}" value="${escapeHtml(val)}" placeholder="sensor.…" />
+        <input type="text" list="ha-sensor-list" data-entity-input="${f.key}" data-entity-target="${target}" value="${escapeHtml(cleanVal)}" placeholder="sensor.…" />
+        ${previewHtml}
       </div>
     `;
   }
@@ -4113,12 +4134,20 @@ class WpStatistikCardEditor extends HTMLElement {
         picker.includeDomains = ["sensor", "input_number", "input_text", "counter"];
         picker.addEventListener("value-changed", (e) => {
           const val = e.detail?.value || "";
-          if (picker.dataset.entityTarget === "root") {
-            this._setRoot(picker.dataset.entityField, val);
-          } else if (picker.dataset.entityTarget === "base") {
-            this._setBaseSensor(picker.dataset.entityField, val);
+          const tgt = picker.dataset.entityTarget;
+          const fld = picker.dataset.entityField;
+          const prevEl = this.shadowRoot.querySelector(`[data-preview-for="${tgt}:${fld}"]`);
+          if (prevEl) {
+            const cVal = String(val || "").trim();
+            prevEl.textContent = cVal ? `Entity: ${cVal}` : "Kein Sensor gewählt";
+            prevEl.classList.toggle("empty", !cVal);
+          }
+          if (tgt === "root") {
+            this._setRoot(fld, val);
+          } else if (tgt === "base") {
+            this._setBaseSensor(fld, val);
           } else {
-            this._setPeriodField(this._sensorPeriodSlot, this._sensorTab, picker.dataset.entityField, val);
+            this._setPeriodField(this._sensorPeriodSlot, this._sensorTab, fld, val);
           }
         });
       });
