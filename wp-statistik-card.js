@@ -18,7 +18,7 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.4.0";
+const WP_CARD_VERSION = "1.4.1";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const DEFAULT_MODELS_URL = "https://allgaeuer-bua.github.io/wp-statistik/wp-models.json";
@@ -201,6 +201,58 @@ const SNAPSHOT_ATTR_MAP = {
 
 // Gemeinsamer Archiv-Cache pro API-URL (schont Apps Script bei mehreren Karten)
 const _sharedArchiveCache = new Map();
+
+
+const DE_PLZ2_COORDS = {
+  "01":[295,212],"02":[318,205],"03":[312,182],"04":[268,204],"06":[248,195],"07":[246,224],"08":[258,232],"09":[274,225],
+  "10":[288,152],"12":[292,158],"13":[286,144],"14":[274,158],"15":[308,162],"16":[286,132],"17":[286,102],"18":[254,84],"19":[232,110],
+  "20":[196,106],"21":[194,118],"22":[200,98],"23":[216,88],"24":[186,66],"25":[166,72],"26":[132,108],"27":[162,112],"28":[162,124],"29":[206,138],
+  "30":[186,154],"31":[184,164],"32":[156,164],"33":[154,176],"34":[176,198],"35":[162,222],"36":[192,216],"37":[198,186],"38":[216,162],"39":[238,164],
+  "40":[108,194],"41":[98,202],"42":[118,196],"44":[124,184],"45":[114,184],"46":[106,174],"47":[98,186],"48":[126,156],"49":[136,142],
+  "50":[104,214],"51":[116,212],"52":[90,218],"53":[112,226],"54":[96,252],"55":[134,252],"56":[122,236],"57":[136,212],"58":[128,196],"59":[142,184],
+  "60":[154,244],"61":[152,236],"63":[166,246],"64":[154,256],"65":[142,242],"66":[114,274],"67":[140,268],"68":[152,272],"69":[160,272],
+  "70":[168,302],"71":[160,302],"72":[162,318],"73":[182,302],"74":[172,286],"75":[152,296],"76":[144,292],"77":[136,316],"78":[154,334],"79":[134,338],
+  "80":[226,334],"81":[228,338],"82":[220,348],"83":[246,346],"84":[248,324],"85":[232,322],"86":[204,324],"87":[194,346],"88":[176,338],"89":[188,316],
+  "90":[214,272],"91":[206,276],"92":[238,274],"93":[242,294],"94":[264,306],"95":[232,248],"96":[212,246],"97":[186,254],"98":[216,226],"99":[224,208]
+};
+const COUNTRY_FALLBACK_COORDS = {
+  AT: { x: 295, y: 365, label: "Österreich (AT)" },
+  CH: { x: 145, y: 378, label: "Schweiz (CH)" }
+};
+
+function parseDachPlzFromRegion(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (/\b(at|a)[-\s]?\d{4}\b/i.test(s) || /(österreich|austria|wien|linz|graz|salzburg|tirol|vorarlberg|kärnten|steiermark)/i.test(s)) {
+    return { key: "AT", label: "Österreich (AT)", x: COUNTRY_FALLBACK_COORDS.AT.x, y: COUNTRY_FALLBACK_COORDS.AT.y };
+  }
+  if (/\bch[-\s]?\d{4}\b/i.test(s) || /(schweiz|switzerland|zürich|bern|basel|luzern|aargau|st\.?\s*gallen)/i.test(s)) {
+    return { key: "CH", label: "Schweiz (CH)", x: COUNTRY_FALLBACK_COORDS.CH.x, y: COUNTRY_FALLBACK_COORDS.CH.y };
+  }
+  const m4 = s.match(/(?:^|\D)(\d{4})(?:\D|$)/);
+  if (m4 && !/\d{5}/.test(s)) {
+    return { key: "AT", label: "AT / CH (4-stellig)", x: COUNTRY_FALLBACK_COORDS.AT.x, y: COUNTRY_FALLBACK_COORDS.AT.y };
+  }
+  const mDe = s.match(/(?:^|\D)(\d{2})(?:\d{0,3}|x{1,3}|X{1,3}|\*{1,3})(?:\D|$)/);
+  if (mDe) {
+    const p2 = mDe[1];
+    const coords = DE_PLZ2_COORDS[p2];
+    if (coords) return { key: "DE-" + p2, label: "PLZ " + p2 + "xxx (DE)", x: coords[0], y: coords[1] };
+  }
+  return null;
+}
+
+function archiveQuantile(sortedValues, q) {
+  if (!sortedValues.length) return null;
+  if (sortedValues.length === 1) return sortedValues[0];
+  const pos = (sortedValues.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  return sortedValues[base + 1] !== undefined
+    ? sortedValues[base] + rest * (sortedValues[base + 1] - sortedValues[base])
+    : sortedValues[base];
+}
+
 
 // ---- Hilfsfunktionen ----
 
@@ -670,6 +722,13 @@ class WpStatistikCard extends HTMLElement {
     this._deleteTimer = null;
     this._deletingId = null;
     this._archiveMsg = null;
+    this._archivePlzFilter = "";
+    this._archiveWpTypeFilter = "";
+    this._archiveExternalOnly = false;
+    this._archiveNoZuh = false;
+    this._archiveExplorerX = "aussenTemp";
+    this._archiveExplorerColor = "az";
+    this._archiveExplorerTrend = true;
 
     this._lastStateSignature = "";
     this._rendered = false;
@@ -1613,6 +1672,10 @@ class WpStatistikCard extends HTMLElement {
       zeitraum: String(row.zeitraum || "").trim(),
       nickname: String(row.nickname || "").trim(),
       wohngegend: String(row.wohngegend || "").trim(),
+      plzKey: (parseDachPlzFromRegion(row.wohngegend) || {}).key || "",
+      plzLabel: (parseDachPlzFromRegion(row.wohngegend) || {}).label || "",
+      zuheizung: String(row.zuheizung || "Keine").trim(),
+      zuheizungHinweis: String(row.zuheizungHinweis || "").trim(),
       wpTyp: String(row.wpTyp || "LWWP").trim(),
       wpModell: String(row.wpModell || "").trim(),
       flaeche,
@@ -1724,14 +1787,34 @@ class WpStatistikCard extends HTMLElement {
   _getFilteredArchive() {
     const typed = this._getArchiveScopedAndTyped();
     const periods = this._getArchiveAvailablePeriods(typed);
-    const validSet = new Set(periods.map(([p]) => p));
+    const validSet = new Set(periods.map((p) => p[0]));
     const activeSel = this._archiveSelectedPeriods.filter((p) => validSet.has(p));
-
-    const filtered = activeSel.length > 0
+    const periodRows = activeSel.length > 0
       ? typed.filter((e) => activeSel.includes(e.zeitraum))
       : typed;
 
-    return { typed, periods, activeSel, filtered };
+    const quickFiltered = periodRows.filter((e) => {
+      if (this._archiveExternalOnly) {
+        const method = String(e.messmethode || "").toLowerCase();
+        if (!method.includes("extern") && !method.includes("wmz")) return false;
+      }
+      if (this._archiveNoZuh) {
+        const z = String(e.zuheizung || "Keine").trim().toLowerCase();
+        if (z && !["keine", "none", "nein", "0"].includes(z)) return false;
+        if (String(e.zuheizungHinweis || "").trim()) return false;
+      }
+      return true;
+    });
+
+    const compareRows = quickFiltered;
+    const mapEntries = this._archiveWpTypeFilter
+      ? quickFiltered.filter((e) => e.wpTyp === this._archiveWpTypeFilter)
+      : quickFiltered;
+    const filtered = this._archivePlzFilter
+      ? mapEntries.filter((e) => e.plzKey === this._archivePlzFilter)
+      : mapEntries;
+
+    return { typed, periods, activeSel, filtered, mapEntries, compareRows };
   }
 
   async _handleDeleteEntry(entry) {
@@ -1793,120 +1876,160 @@ class WpStatistikCard extends HTMLElement {
   }
 
   _renderScatterSvg(filtered, isDarkTheme) {
-    const pts = filtered.filter((e) => e.aussenTemp !== null && e.azGesamt !== null);
+    const xOptions = {
+      aussenTemp: { label: "Ø Außentemperatur", unit: "°C", get: (e) => e.aussenTemp },
+      vlTemp: { label: "Ø Vorlauftemperatur", unit: "°C", get: (e) => e.vlTemp },
+      tempHub: { label: "Temperaturhub VL − AT", unit: "K", get: (e) => e.vlTemp !== null && e.aussenTemp !== null ? e.vlTemp - e.aussenTemp : null },
+    };
+    const xMeta = xOptions[this._archiveExplorerX] || xOptions.aussenTemp;
+    const pts = filtered.map((entry) => ({ entry, x: xMeta.get(entry), y: entry.azGesamt }))
+      .filter((p) => p.x !== null && Number.isFinite(p.x) && p.y !== null && Number.isFinite(p.y));
+    const W = 520, H = 250, padL = 44, padR = 16, padT = 20, padB = 34;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const textFill = isDarkTheme ? "#94a3b8" : "#64748b";
+    const gridStroke = isDarkTheme ? "rgba(148,163,184,0.22)" : "rgba(148,163,184,0.38)";
+    const zeroStroke = isDarkTheme ? "rgba(148,163,184,0.72)" : "rgba(71,85,105,0.65)";
+    const control = '<div class="explorer-controls">' +
+      '<label>X-Achse <select id="arch-explorer-x">' +
+      '<option value="aussenTemp"' + (this._archiveExplorerX === "aussenTemp" ? ' selected' : '') + '>Ø Außentemperatur</option>' +
+      '<option value="vlTemp"' + (this._archiveExplorerX === "vlTemp" ? ' selected' : '') + '>Ø Vorlauftemperatur</option>' +
+      '<option value="tempHub"' + (this._archiveExplorerX === "tempHub" ? ' selected' : '') + '>Temperaturhub VL − AT</option>' +
+      '</select></label>' +
+      '<label>Farbe <select id="arch-explorer-color">' +
+      '<option value="az"' + (this._archiveExplorerColor === "az" ? ' selected' : '') + '>Arbeitszahl (AZ)</option>' +
+      '<option value="verteilung"' + (this._archiveExplorerColor === "verteilung" ? ' selected' : '') + '>Wärmeverteilung</option>' +
+      '<option value="wpTyp"' + (this._archiveExplorerColor === "wpTyp" ? ' selected' : '') + '>WP-Typ</option>' +
+      '<option value="messmethode"' + (this._archiveExplorerColor === "messmethode" ? ' selected' : '') + '>Messmethode</option>' +
+      '</select></label>' +
+      '<label class="explorer-trend"><input type="checkbox" id="arch-explorer-trend"' +
+      (this._archiveExplorerTrend ? ' checked' : '') + '> OLS-Trendlinie</label></div>';
+
     if (pts.length === 0) {
-      return `
-        <div class="scatter-empty">
-          Keine Datenpunkte mit Ø Außentemperatur &amp; AZ für diese Filterauswahl.
-        </div>
-      `;
+      return control + '<div class="scatter-empty">Keine Datenpunkte für diese X-Achse und Filterauswahl vorhanden.</div>';
     }
 
-    const W = 440;
-    const H = 188;
-    const padL = 34;
-    const padR = 14;
-    const padT = 18;
-    const padB = 26;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
-
-    const ats = pts.map((p) => p.aussenTemp);
-    const azs = pts.map((p) => p.azGesamt);
-
-    let minX = Math.floor(Math.min(...ats, 0) - 1);
-    let maxX = Math.ceil(Math.max(...ats, 4) + 1);
-    if (maxX - minX < 6) { minX -= 2; maxX += 2; }
-    minX = Math.floor(minX / 2) * 2;
-    maxX = Math.ceil(maxX / 2) * 2;
-
-    let minY = Math.max(1.5, Math.floor((Math.min(...azs) - 0.4) * 2) / 2);
-    let maxY = Math.min(7.5, Math.ceil((Math.max(...azs) + 0.4) * 2) / 2);
-    if (maxY - minY < 1.5) { minY = Math.max(1.5, minY - 0.5); maxY += 0.5; }
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    let minX = Math.min(...xs), maxX = Math.max(...xs);
+    if (maxX - minX < 1) { minX -= 2; maxX += 2; }
+    else {
+      const padX = Math.max(0.7, (maxX - minX) * 0.08);
+      minX -= padX; maxX += padX;
+    }
+    const minY = Math.max(1.5, Math.floor((Math.min(...ys) - 0.4) * 2) / 2);
+    let maxY = Math.min(7.5, Math.ceil((Math.max(...ys) + 0.4) * 2) / 2);
+    if (maxY - minY < 1.5) maxY = minY + 1.5;
 
     const sx = (v) => padL + ((v - minX) / (maxX - minX)) * plotW;
     const sy = (v) => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
-
-    const gridStroke = isDarkTheme ? "rgba(148,163,184,0.22)" : "rgba(148,163,184,0.38)";
-    const zeroStroke = isDarkTheme ? "rgba(148,163,184,0.72)" : "rgba(71,85,105,0.65)";
-    const textFill = isDarkTheme ? "#94a3b8" : "#64748b";
-    const haloColor = isDarkTheme ? "#1e293b" : "#f8fafc";
-
-    const xStep = (maxX - minX) > 16 ? 4 : 2;
+    const xStep = (maxX - minX) > 20 ? 5 : ((maxX - minX) > 10 ? 2 : 1);
     let xLines = "";
-    for (let x = minX; x <= maxX; x += xStep) {
-      const px = sx(x);
-      const isZero = x === 0;
-      xLines += `
-        <line x1="${px.toFixed(1)}" y1="${padT}" x2="${px.toFixed(1)}" y2="${padT + plotH}"
-          stroke="${isZero ? zeroStroke : gridStroke}"
-          stroke-width="${isZero ? 1.8 : 1.2}" />
-        <text x="${px.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="9.5"
-          font-weight="${isZero ? "700" : "500"}" fill="${textFill}">${x}°</text>
-      `;
+    const xStart = Math.ceil(minX / xStep) * xStep;
+    for (let x = xStart; x <= maxX + 0.001; x += xStep) {
+      const px = sx(x), isZero = Math.abs(x) < 0.0001;
+      xLines += '<line x1="' + px.toFixed(1) + '" y1="' + padT + '" x2="' + px.toFixed(1) +
+        '" y2="' + (padT + plotH) + '" stroke="' + (isZero ? zeroStroke : gridStroke) +
+        '" stroke-width="' + (isZero ? 1.8 : 1.1) + '"/><text x="' + px.toFixed(1) +
+        '" y="' + (H - 9) + '" text-anchor="middle" font-size="10" fill="' + textFill + '">' +
+        fmtNum(x, 0) + '</text>';
     }
-
-    const yStep = (maxY - minY) > 3.5 ? 1.0 : 0.5;
+    const yStep = maxY - minY > 3.5 ? 1 : 0.5;
     let yLines = "";
     for (let y = minY; y <= maxY + 0.001; y += yStep) {
       const py = sy(y);
-      yLines += `
-        <line x1="${padL}" y1="${py.toFixed(1)}" x2="${padL + plotW}" y2="${py.toFixed(1)}"
-          stroke="${gridStroke}" stroke-width="0.9" stroke-dasharray="2,3" />
-        <text x="${padL - 5}" y="${(py + 3.2).toFixed(1)}" text-anchor="end" font-size="9.5"
-          fill="${textFill}">${y.toFixed(1).replace(".", ",")}</text>
-      `;
+      yLines += '<line x1="' + padL + '" y1="' + py.toFixed(1) + '" x2="' + (padL + plotW) +
+        '" y2="' + py.toFixed(1) + '" stroke="' + gridStroke +
+        '" stroke-width="0.9" stroke-dasharray="2,3"/><text x="' + (padL - 6) +
+        '" y="' + (py + 3.2).toFixed(1) + '" text-anchor="end" font-size="10" fill="' +
+        textFill + '">' + fmtNum(y, 1) + '</text>';
     }
 
-    let trendPath = "";
-    if (this._archiveScope === "mine" && pts.length >= 2) {
-      const sortedOwn = [...pts].sort((a, b) => a.aussenTemp - b.aussenTemp);
-      const dStr = sortedOwn.map((p, idx) => `${idx === 0 ? "M" : "L"}${sx(p.aussenTemp).toFixed(1)},${sy(p.azGesamt).toFixed(1)}`).join(" ");
-      trendPath = `<path d="${dStr}" fill="none" stroke="${isDarkTheme ? "#60a5fa" : "#2563eb"}" stroke-width="1.6" stroke-dasharray="4,3" opacity="0.75" />`;
+    let trendPath = "", trendInfo = "";
+    if (this._archiveExplorerTrend && pts.length >= 2) {
+      const n = pts.length;
+      const sumX = pts.reduce((s, p) => s + p.x, 0);
+      const sumY = pts.reduce((s, p) => s + p.y, 0);
+      const sumXY = pts.reduce((s, p) => s + p.x * p.y, 0);
+      const sumXX = pts.reduce((s, p) => s + p.x * p.x, 0);
+      const denom = n * sumXX - sumX * sumX;
+      if (Math.abs(denom) > 1e-9) {
+        const slope = (n * sumXY - sumX * sumY) / denom;
+        const intercept = (sumY - slope * sumX) / n;
+        const meanY = sumY / n;
+        let ssTot = 0, ssRes = 0;
+        pts.forEach((p) => {
+          const predicted = slope * p.x + intercept;
+          ssTot += Math.pow(p.y - meanY, 2);
+          ssRes += Math.pow(p.y - predicted, 2);
+        });
+        const r2 = ssTot > 1e-9 ? Math.max(0, 1 - ssRes / ssTot) : 0;
+        trendPath = '<path d="M' + sx(minX).toFixed(1) + ',' + sy(slope * minX + intercept).toFixed(1) +
+          ' L' + sx(maxX).toFixed(1) + ',' + sy(slope * maxX + intercept).toFixed(1) +
+          '" fill="none" stroke="' + (isDarkTheme ? "#60a5fa" : "#2563eb") +
+          '" stroke-width="2" stroke-dasharray="5,4" opacity="0.9"/>';
+        trendInfo = ' · OLS R² ' + fmtNum(r2, 2);
+      }
     }
 
-    const orderedPts = [...pts].sort((a, b) => Number(this._isOwnEntry(a)) - Number(this._isOwnEntry(b)));
+    const wpColors = { LWWP: "#2563eb", SWWP: "#16a34a", WWWP: "#0891b2", LLWP: "#f59e0b", BWWP: "#8b5cf6" };
+    const distributionColors = {
+      "Fußbodenheizung (FBH)": "#16a34a", "Heizkörper (HK)": "#ea580c",
+      "Mix (HK + FBH)": "#2563eb", "Wand-/Deckenheizung": "#8b5cf6", "Luft (Split)": "#06b6d4"
+    };
+    const methodColors = { extern: "#16a34a", mix: "#f59e0b", intern: "#64748b" };
+    const pointColor = (entry) => {
+      if (this._archiveExplorerColor === "wpTyp") return wpColors[entry.wpTyp] || "#64748b";
+      if (this._archiveExplorerColor === "verteilung") return distributionColors[entry.verteilung] || "#64748b";
+      if (this._archiveExplorerColor === "messmethode") {
+        const m = String(entry.messmethode || "intern").toLowerCase();
+        return methodColors[m] || (m.includes("extern") ? methodColors.extern : (m.includes("mix") ? methodColors.mix : methodColors.intern));
+      }
+      const style = getAzStyle(entry.azGesamt);
+      return isDarkTheme ? style.darkColor : style.color;
+    };
 
-    const dots = orderedPts.map((p) => {
-      const cx = sx(p.aussenTemp);
-      const cy = sy(p.azGesamt);
-      const st = getAzStyle(p.azGesamt);
-      const fill = isDarkTheme ? st.darkColor : st.color;
-      const isOwn = this._isOwnEntry(p);
-      const isSel = this._selectedEntryId === p.id;
-      const r = isSel ? 7 : (isOwn ? 5.8 : 4.4);
-      const ringStroke = isDarkTheme ? "#f8fafc" : "#0f172a";
-
-      return `
-        <g class="scatter-pt" data-pt-id="${escapeHtml(p.id)}" style="cursor:pointer;">
-          ${isSel ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="11" fill="${fill}" opacity="0.22" />` : ""}
-          <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}"
-            fill="${fill}"
-            stroke="${isOwn || isSel ? ringStroke : (isDarkTheme ? "#0f172a" : "#fff")}"
-            stroke-width="${isOwn || isSel ? 2 : 1.2}" />
-          ${isOwn ? `<text x="${cx.toFixed(1)}" y="${(cy - 10.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${ringStroke}" style="paint-order:stroke;stroke:${haloColor};stroke-width:3px;stroke-linejoin:round;">Du</text>` : ""}
-        </g>
-      `;
+    const ordered = [...pts].sort((a, b) => Number(this._isOwnEntry(a.entry)) - Number(this._isOwnEntry(b.entry)));
+    const dots = ordered.map((p) => {
+      const x = sx(p.x), y = sy(p.y), own = this._isOwnEntry(p.entry);
+      const selected = this._selectedEntryId === p.entry.id;
+      const radius = selected ? 7 : (own ? 5.8 : 4.5);
+      const fill = pointColor(p.entry);
+      const title = (p.entry.nickname || "Anonym") + " · " + p.entry.typ + " " +
+        formatPeriodDisplay(p.entry.typ, p.entry.zeitraum, true) + " · AZ " + fmtNum(p.y, 2) +
+        " · " + xMeta.label + ": " + fmtNum(p.x, 1) + " " + xMeta.unit;
+      return '<g class="scatter-pt" data-pt-id="' + escapeHtml(p.entry.id) +
+        '" style="cursor:pointer;"><title>' + escapeHtml(title) + '</title>' +
+        (selected ? '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
+          '" r="11" fill="' + fill + '" opacity="0.22"/>' : '') +
+        '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + radius +
+        '" fill="' + fill + '" stroke="' + (own || selected ? (isDarkTheme ? "#f8fafc" : "#0f172a") : (isDarkTheme ? "#0f172a" : "#fff")) +
+        '" stroke-width="' + (own || selected ? 2 : 1.2) + '"/>' +
+        (own ? '<text x="' + x.toFixed(1) + '" y="' + (y - 10.5).toFixed(1) +
+          '" text-anchor="middle" font-size="9" font-weight="700" fill="' + (isDarkTheme ? "#f8fafc" : "#0f172a") +
+          '">Du</text>' : '') + '</g>';
     }).join("");
 
-    const avgAz = pts.reduce((a, b) => a + b.azGesamt, 0) / pts.length;
-    const avgAt = pts.reduce((a, b) => a + b.aussenTemp, 0) / pts.length;
+    const avgAz = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    const avgX = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+    let legend = "";
+    if (this._archiveExplorerColor === "az") {
+      legend = '<span>Farbcodierung: <strong>Arbeitszahl-Skala</strong> (Blau ≥ 4,50 · Grün ≥ 4,00 · Gelb ≥ 3,50 · Orange ≥ 3,00 · Rot &lt; 3,00)</span>';
+    } else {
+      const entries = this._archiveExplorerColor === "wpTyp" ? Object.entries(wpColors) :
+        (this._archiveExplorerColor === "verteilung" ? Object.entries(distributionColors) : Object.entries(methodColors));
+      legend = entries.map((item) => '<span><i class="legend-dot" style="background:' + item[1] +
+        ';"></i>' + escapeHtml(item[0]) + '</span>').join("");
+    }
 
-    return `
-      <div class="scatter-wrap">
-        <div class="scatter-head">
-          <span>AZ vs. Ø Außentemperatur (${pts.length} Punkte)</span>
-          <span>Ø AZ ${fmtNum(avgAz, 2)} bei ${fmtNum(avgAt, 1)} °C</span>
-        </div>
-        <svg viewBox="0 0 ${W} ${H}" class="scatter-svg" role="img" aria-label="Streudiagramm Arbeitszahl gegen Außentemperatur">
-          ${yLines}
-          ${xLines}
-          ${trendPath}
-          ${dots}
-        </svg>
-      </div>
-    `;
+    return control +
+      '<div class="scatter-wrap"><div class="scatter-head"><span>AZ vs. ' + escapeHtml(xMeta.label) +
+      ' (' + pts.length + ' Punkte)</span><span>Ø AZ ' + fmtNum(avgAz, 2) + ' bei ' +
+      fmtNum(avgX, 1) + ' ' + xMeta.unit + trendInfo + '</span></div>' +
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" class="scatter-svg" role="img" aria-label="Data Explorer: Arbeitszahl gegen ' +
+      escapeHtml(xMeta.label) + '">' + yLines + xLines + trendPath + dots + '</svg></div>' +
+      '<div class="explorer-legend">' + legend + '</div>';
   }
+
 
   _updateLivePreviewOnly() {
     const d = this._collectData();
@@ -2532,6 +2655,36 @@ class WpStatistikCard extends HTMLElement {
           border: 1px solid ${t.border};
           margin-bottom: 10px;
         }
+        .arch-v14-stats { margin: 8px 0 10px; }
+        .arch-kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); gap:6px; }
+        .arch-kpi { min-width:0; padding:8px 9px; border-radius:9px; background:${t.surface}; border:1px solid ${t.border}; }
+        .arch-kpi-label { font-size:9.5px; font-weight:800; color:${t.textMuted}; text-transform:uppercase; letter-spacing:.02em; }
+        .arch-kpi-value { margin-top:3px; font-size:15px; line-height:1.2; font-weight:800; color:${t.text}; font-variant-numeric:tabular-nums; }
+        .arch-kpi-sub { margin-top:3px; font-size:9.5px; color:${t.textMuted}; }
+        .arch-compare-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding-top:8px; margin-top:7px; border-top:1px solid ${t.border}; }
+        .arch-compare-label { font-size:10px; font-weight:800; color:${t.textMuted}; }
+        .arch-wptyp { display:inline-flex; align-items:center; gap:5px; padding:4px 7px; border:1px solid ${t.borderStrong}; border-radius:8px; color:${t.text}; background:${t.btnSecBg}; font:inherit; font-size:10px; cursor:pointer; }
+        .arch-wptyp.active { border-color:var(--primary-color,#2563eb); background:${t.selBg}; }
+        .arch-quick-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:6px 0 9px; }
+        .arch-filter-reset { margin-left:auto; font-size:10px; padding:4px 7px; }
+        .arch-viz-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin:6px 0 10px; }
+        .arch-viz-panel, .arch-map-panel { min-width:0; border:1px solid ${t.border}; border-radius:10px; background:${t.surfaceSoft}; padding:8px; }
+        .arch-viz-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px; margin-bottom:6px; font-size:10.5px; color:${t.text}; }
+        .arch-viz-head span { color:${t.textMuted}; font-size:9.5px; }
+        .explorer-controls { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:0 0 6px; padding:5px 6px; border-radius:8px; background:${t.surface}; border:1px solid ${t.border}; font-size:10px; }
+        .explorer-controls label { display:inline-flex; align-items:center; gap:3px; color:${t.textMuted}; font-weight:700; }
+        .explorer-controls select { width:auto; max-width:142px; padding:3px 4px; border-radius:6px; border:1px solid ${t.borderStrong}; background:${t.inputBg}; color:${t.text}; font:inherit; font-size:10px; }
+        .explorer-controls input { width:13px; height:13px; margin:0; accent-color:var(--primary-color,#2563eb); }
+        .explorer-legend { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:5px 0 0; font-size:9.5px; color:${t.textMuted}; }
+        .legend-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:3px; }
+        .arch-map-wrap { min-height:210px; display:flex; justify-content:center; align-items:center; padding:3px; border-radius:8px; border:1px solid ${t.border}; background:${t.surface}; overflow:hidden; }
+        .arch-map-svg { width:100%; height:auto; max-height:285px; display:block; }
+        .plz-bubble { cursor:pointer; transition:opacity .15s ease; }
+        .plz-bubble .main-dot { transition:stroke-width .15s ease; }
+        .plz-bubble:hover .main-dot { stroke:${t.text}; stroke-width:2.5; }
+        .arch-map-footnote { margin-top:5px; color:${t.textMuted}; font-size:9.5px; }
+        .arch-map-clear { margin-top:5px; padding:3px 7px; border:1px solid ${t.borderStrong}; border-radius:6px; background:${t.btnSecBg}; color:${t.text}; font:inherit; font-size:10px; cursor:pointer; }
+        @container wpcard (min-width:740px) { .arch-viz-grid { grid-template-columns:minmax(0,1.28fr) minmax(220px,.82fr); align-items:stretch; } .arch-map-wrap { flex:1; } }
         .arch-list {
           display: flex;
           flex-direction: column;
@@ -2850,6 +3003,120 @@ class WpStatistikCard extends HTMLElement {
     `;
   }
 
+  _renderArchiveStats(rows, compareRows) {
+    const validAz = rows.map((e) => e.azGesamt).filter((v) => v !== null && v > 0).sort((a, b) => a - b);
+    const avgAz = validAz.length ? validAz.reduce((sum, v) => sum + v, 0) / validAz.length : null;
+    const totalStrom = rows.reduce((sum, e) => sum + (e.stromGesamt > 0 ? e.stromGesamt : 0), 0);
+    const totalWaerme = rows.reduce((sum, e) => sum + (e.waermeGesamt > 0 ? e.waermeGesamt : 0), 0);
+    const weightedAz = totalStrom > 0 && totalWaerme > 0 ? totalWaerme / totalStrom : null;
+    const q20 = archiveQuantile(validAz, 0.20);
+    const median = archiveQuantile(validAz, 0.50);
+    const q80 = archiveQuantile(validAz, 0.80);
+    const stromQm = rows.map((e) => e.stromProQm).filter((v) => v !== null && v > 0);
+    const waermeQm = rows.map((e) => e.kwhProQm).filter((v) => v !== null && v > 0);
+    const wwShare = rows.map((e) => e.wwAnteil).filter((v) => v !== null && v >= 0);
+    const avg = (values) => values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
+    const card = (label, value, sub) =>
+      '<div class="arch-kpi"><div class="arch-kpi-label">' + label + '</div>' +
+      '<div class="arch-kpi-value">' + value + '</div><div class="arch-kpi-sub">' + sub + '</div></div>';
+
+    const cards = [
+      card("Anlagen-Schnitt (Ø AZ)", fmtNum(avgAz, 2), validAz.length + " gültige AZ"),
+      card("Energiegewichtet", fmtNum(weightedAz, 2), "Σ Wärme / Σ Strom"),
+      card("Median &amp; Q20–80", fmtNum(median, 2), "Q20: " + fmtNum(q20, 2) + " · Q80: " + fmtNum(q80, 2)),
+      card("Ø Strom / m²", stromQm.length ? fmtNum(avg(stromQm), 1) + " kWh/m²" : "–", stromQm.length + " mit Wohnfläche"),
+      card("Ø Wärme / m²", waermeQm.length ? fmtNum(avg(waermeQm), 1) + " kWh/m²" : "–", waermeQm.length + " mit Wohnfläche"),
+      card("Ø WW-Anteil", wwShare.length ? fmtNum(avg(wwShare), 1) + " %" : "–", wwShare.length + " getrennt erfasst"),
+    ].join("");
+
+    const coreTypes = ["LWWP", "SWWP", "WWWP"];
+    const compare = coreTypes.map((type) => {
+      const subset = compareRows.filter((e) => e.wpTyp === type && e.azGesamt !== null && e.azGesamt > 0);
+      const mean = subset.length ? subset.reduce((sum, e) => sum + e.azGesamt, 0) / subset.length : null;
+      const style = getAzStyle(mean);
+      const active = this._archiveWpTypeFilter === type ? " active" : "";
+      return '<button type="button" class="arch-wptyp' + active + '" data-arch-wptyp="' + type + '">' +
+        '<strong>' + type + '</strong><span class="az-pill" style="color:' + style.color +
+        ';background:' + style.bg + ';border:1px solid ' + style.border + ';">Ø ' + fmtNum(mean, 2) +
+        '</span><span class="arch-kpi-sub">(' + subset.length + ')</span></button>';
+    }).join("");
+
+    return '<div class="arch-v14-stats"><div class="arch-kpi-grid">' + cards +
+      '</div><div class="arch-compare-row"><span class="arch-compare-label">WP-Typ-Vergleich:</span>' +
+      compare + '</div></div>';
+  }
+
+  _renderDachMap(entries, isDarkTheme) {
+    const groups = new Map();
+    let mappedCount = 0;
+    entries.forEach((entry) => {
+      if (!entry.plzKey) return;
+      mappedCount += 1;
+      if (!groups.has(entry.plzKey)) {
+        const info = parseDachPlzFromRegion(entry.wohngegend) || { x: 210, y: 210 };
+        groups.set(entry.plzKey, {
+          key: entry.plzKey,
+          label: entry.plzLabel || entry.plzKey,
+          x: info.x,
+          y: info.y,
+          count: 0,
+          azSum: 0,
+          azCount: 0,
+        });
+      }
+      const group = groups.get(entry.plzKey);
+      group.count += 1;
+      if (entry.azGesamt !== null && entry.azGesamt > 0) {
+        group.azSum += entry.azGesamt;
+        group.azCount += 1;
+      }
+    });
+
+    const maxCount = Math.max(1, ...Array.from(groups.values()).map((g) => g.count));
+    const bubbles = Array.from(groups.values()).sort((a, b) => b.count - a.count).map((g) => {
+      const average = g.azCount ? g.azSum / g.azCount : null;
+      const style = getAzStyle(average);
+      const fill = style.accent || (isDarkTheme ? style.darkColor : style.color);
+      const radius = 8 + Math.round((Math.sqrt(g.count) / Math.sqrt(maxCount)) * 13);
+      const selected = this._archivePlzFilter === g.key;
+      const opacity = this._archivePlzFilter && !selected ? 0.38 : 0.92;
+      return '<g class="plz-bubble" data-arch-plz="' + escapeHtml(g.key) +
+        '" style="cursor:pointer;opacity:' + opacity + ';">' +
+        (selected ? '<circle cx="' + g.x + '" cy="' + g.y + '" r="' + (radius + 5) +
+          '" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="3,2"/>' : '') +
+        '<circle class="main-dot" cx="' + g.x + '" cy="' + g.y + '" r="' + radius +
+          '" fill="' + fill + '" stroke="#ffffff" stroke-width="1.8"/>' +
+        '<text x="' + g.x + '" y="' + (g.y + 3.5) +
+          '" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff" pointer-events="none">' +
+          g.count + '</text><title>' + escapeHtml(g.label) + ' · ' + g.count +
+          ' Einträge · Ø AZ ' + fmtNum(average, 2) + '</title></g>';
+    }).join("");
+
+    const countryFill = isDarkTheme ? "#334155" : "#cbd5e1";
+    const countryFillSoft = isDarkTheme ? "#263449" : "#e2e8f0";
+    const mapText = isDarkTheme ? "#cbd5e1" : "#64748b";
+    const svg = [
+      '<defs><linearGradient id="wpde-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + countryFillSoft +
+        '"/><stop offset="100%" stop-color="' + countryFill + '"/></linearGradient></defs>',
+      '<path d="M168 48 L196 54 L218 82 L262 80 L296 98 L314 146 L328 198 L312 222 L268 238 L246 266 L274 304 L254 348 L222 354 L194 352 L166 344 L130 344 L134 302 L110 278 L88 256 L88 214 L100 172 L132 104 L160 106 L164 72 Z" fill="url(#wpde-fill)" stroke="' + mapText + '" stroke-width="1.6" stroke-linejoin="round"/>',
+      '<path d="M112 354 L168 350 L182 368 L172 396 L122 400 L104 380 Z" fill="' + countryFillSoft + '" stroke="' + mapText + '" stroke-width="1.4" stroke-linejoin="round"/>',
+      '<text x="145" y="392" text-anchor="middle" font-size="10" font-weight="700" fill="' + mapText + '">CH</text>',
+      '<path d="M184 354 L256 352 L272 326 L336 330 L348 368 L316 394 L250 390 L186 374 Z" fill="' + countryFillSoft + '" stroke="' + mapText + '" stroke-width="1.4" stroke-linejoin="round"/>',
+      '<text x="295" y="385" text-anchor="middle" font-size="10" font-weight="700" fill="' + mapText + '">AT</text>',
+      '<text x="210" y="32" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + mapText + '">DE · AT · CH (2-stellige PLZ-Bereiche)</text>',
+      bubbles,
+    ].join("");
+
+    const plzText = this._archivePlzFilter ? " · Filter: " + this._archivePlzFilter : "";
+    return '<div class="arch-map-panel"><div class="arch-viz-head"><strong>🗺️ Anonyme DACH-PLZ-Karte</strong>' +
+      '<span>' + mappedCount + ' von ' + entries.length + ' mit PLZ/Land · ' + groups.size + ' Regionen' + plzText + '</span></div>' +
+      '<div class="arch-map-wrap"><svg class="arch-map-svg" viewBox="0 0 420 430" role="img" aria-label="Anonyme DACH-PLZ-Verteilungskarte">' +
+      svg + '</svg></div>' +
+      '<div class="arch-map-footnote">Kreisgröße = Anzahl · Farbe = durchschnittliche AZ · Klick filtert die Region</div>' +
+      (this._archivePlzFilter ? '<button type="button" class="arch-map-clear" data-arch-clear-plz>PLZ-Filter entfernen ✕</button>' : '') +
+      '</div>';
+  }
+
   _renderArchivBody(isDarkTheme, isSideBySide) {
     if (this._archiveLoading && !this._archiveLoaded) {
       return `<div class="alert info">Lade Community-Archiv …</div>`;
@@ -2862,7 +3129,7 @@ class WpStatistikCard extends HTMLElement {
     }
 
     const myCount = this._archiveEntries.filter((e) => this._isOwnEntry(e)).length;
-    const { periods, activeSel, filtered } = this._getFilteredArchive();
+    const { periods, activeSel, filtered, mapEntries, compareRows } = this._getFilteredArchive();
     const selEntry = filtered.find((e) => e.id === this._selectedEntryId) || null;
     const typeOptions = ["MAZ", "WAZ", "TAZ", "JAZ", "PAZ", "ALL"];
 
@@ -2978,21 +3245,24 @@ class WpStatistikCard extends HTMLElement {
         <div class="alert ${this._archiveMsg.type}">${escapeHtml(this._archiveMsg.text)}</div>
       ` : ""}
 
-      ${isSideBySide ? `
-        ${this._renderScatterSvg(filtered, isDarkTheme)}
-        ${detailBoxHtml}
-        ${listHtml}
-      ` : `
-        <div class="tabs-mode-archiv-grid">
-          <div>
-            ${this._renderScatterSvg(filtered, isDarkTheme)}
-            ${detailBoxHtml}
-          </div>
-          <div>
-            ${listHtml}
-          </div>
+      ${this._renderArchiveStats(filtered, compareRows)}
+
+      <div class="arch-quick-row">
+        <button type="button" class="p-chip ${this._archiveExternalOnly ? "active" : ""}" data-arch-quick="extern">🔬 Nur externer WMZ</button>
+        <button type="button" class="p-chip ${this._archiveNoZuh ? "active" : ""}" data-arch-quick="no-zuh">🚫 Ohne Zuheizung</button>
+        ${this._archivePlzFilter ? `<button type="button" class="p-chip active" data-arch-clear-plz>📍 ${escapeHtml(this._archivePlzFilter)} ✕</button>` : ""}
+        ${(this._archivePlzFilter || this._archiveWpTypeFilter || this._archiveExternalOnly || this._archiveNoZuh) ? `<button type="button" class="btn-secondary arch-filter-reset" data-arch-quick="reset">Alle Filter zurücksetzen</button>` : ""}
+      </div>
+
+      <div class="arch-viz-grid">
+        <div class="arch-viz-panel">
+          <div class="arch-viz-head"><strong>📈 Data Explorer: AZ vs. Temperatur</strong></div>
+          ${this._renderScatterSvg(filtered, isDarkTheme)}
         </div>
-      `}
+        ${this._renderDachMap(mapEntries, isDarkTheme)}
+      </div>
+      ${detailBoxHtml}
+      ${listHtml}
     `;
   }
 
@@ -3307,6 +3577,61 @@ class WpStatistikCard extends HTMLElement {
           if (ev.target.closest("[data-del-id]")) return;
           const id = row.dataset.entryId;
           this._selectedEntryId = this._selectedEntryId === id ? null : id;
+          this._render();
+        });
+      });
+
+      const explorerX = this.shadowRoot.getElementById("arch-explorer-x");
+      if (explorerX) explorerX.addEventListener("change", () => {
+        this._archiveExplorerX = explorerX.value;
+        this._render();
+      });
+      const explorerColor = this.shadowRoot.getElementById("arch-explorer-color");
+      if (explorerColor) explorerColor.addEventListener("change", () => {
+        this._archiveExplorerColor = explorerColor.value;
+        this._render();
+      });
+      const explorerTrend = this.shadowRoot.getElementById("arch-explorer-trend");
+      if (explorerTrend) explorerTrend.addEventListener("change", () => {
+        this._archiveExplorerTrend = explorerTrend.checked;
+        this._render();
+      });
+
+      this.shadowRoot.querySelectorAll("[data-arch-wptyp]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const type = btn.dataset.archWptyp;
+          this._archiveWpTypeFilter = this._archiveWpTypeFilter === type ? "" : type;
+          this._selectedEntryId = null;
+          this._render();
+        });
+      });
+      this.shadowRoot.querySelectorAll("[data-arch-quick]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const action = btn.dataset.archQuick;
+          if (action === "extern") this._archiveExternalOnly = !this._archiveExternalOnly;
+          else if (action === "no-zuh") this._archiveNoZuh = !this._archiveNoZuh;
+          else if (action === "reset") {
+            this._archiveExternalOnly = false;
+            this._archiveNoZuh = false;
+            this._archivePlzFilter = "";
+            this._archiveWpTypeFilter = "";
+          }
+          this._selectedEntryId = null;
+          this._render();
+        });
+      });
+      this.shadowRoot.querySelectorAll("[data-arch-plz]").forEach((bubble) => {
+        bubble.addEventListener("click", () => {
+          const key = bubble.dataset.archPlz;
+          this._archivePlzFilter = this._archivePlzFilter === key ? "" : key;
+          this._selectedEntryId = null;
+          this._render();
+        });
+      });
+      this.shadowRoot.querySelectorAll("[data-arch-clear-plz]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this._archivePlzFilter = "";
+          this._selectedEntryId = null;
           this._render();
         });
       });
