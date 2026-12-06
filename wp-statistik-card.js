@@ -1,14 +1,16 @@
 /**
- * WP-Statistik Community Card for Home Assistant (v1.2.0)
+ * WP-Statistik Community Card for Home Assistant (v1.3.0)
  * Passend zu WP-Statistik & Community-Archiv (https://allgaeuer-bua.github.io/wp-statistik/)
  *
  * Features:
- * - TAZ / WAZ / MAZ / JAZ / PAZ direkt aus Home Assistant Sensoren prüfen & senden
- * - Echte Umschaltung Aktuell vs. Vorherig (Gestern / Vormonat) über Snapshot-Sensor,
- *   separate Vorperioden-Sensoren oder HA Utility-Meter (last_period)
+ * - ZWEI SENSOR-MODI:
+ *   1) Einfach (Basis-Sensoren / HA-Langzeitstatistik): Nur 4–10 normale Gesamtzähler &
+ *      Temperatursensoren einmalig wählen – TAZ/WAZ/MAZ/JAZ/PAZ inkl. Gestern, Vorwoche,
+ *      Vormonat, Vorjahr, Min/Max AT & Blättern (◀/▶) werden automatisch rückwirkend berechnet!
+ *   2) Erweitert (Eigene Zeiträume & Snapshots): Eigene Tages-/Monats- & Snapshot-Sensoren pro Typ.
  * - Wahlweise umschaltbar (Tabs) oder dauerhaft nebeneinander (Erfassen + Archiv)
  * - Einstellbare Kartenbreite 1–4 (12 / 24 / 36 / 48 HA-Grid-Spalten) + Container-Responsive
- * - Helleres, kontrastreicheres Hell-Design + direkter Hell/Dunkel-Umschalter (🌙 / ☀️)
+ * - Helleres Hell-Design + direkter Hell/Dunkel-Umschalter (🌙 / ☀️)
  * - Optionaler Umweltertrag-Modus (+ Strom automatisch addieren, inkl. Snapshot-Schutz)
  * - Integriertes Community- & eigenes Archiv inkl. Mini-Streudiagramm (AZ vs. Ø AT)
  * - 2-Klick-Löschfunktion eigener Einträge per SHA-256-Schutz-PIN (auch über lokales HTTP)
@@ -16,10 +18,12 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.2.0";
+const WP_CARD_VERSION = "1.3.0";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const ARCHIVE_CACHE_TTL_MS = 10 * 60 * 1000;
+const STATS_CACHE_CURRENT_TTL_MS = 60 * 1000;
+const STATS_CACHE_PAST_TTL_MS = 15 * 60 * 1000;
 const THEME_STORAGE_KEY = "wp_statistik_card_theme_v1";
 
 const PERIOD_TYPES = [
@@ -89,6 +93,21 @@ const SENSOR_FIELDS = [
   { key: "zeitraum_entity", label: "Zeitraum-Sensor (optional)", group: "meta" },
 ];
 
+const BASE_SENSOR_FIELDS = [
+  { key: "strom_heizen", label: "Strom Heizen – Gesamtzähler (kWh)", group: "split", kind: "energy" },
+  { key: "waerme_heizen", label: "Wärme / Umweltertrag Heizen – Gesamtzähler (kWh)", group: "split", kind: "energy" },
+  { key: "strom_ww", label: "Strom Warmwasser – Gesamtzähler (kWh)", group: "split", kind: "energy" },
+  { key: "waerme_ww", label: "Wärme / Umweltertrag WW – Gesamtzähler (kWh)", group: "split", kind: "energy" },
+  { key: "strom_gesamt", label: "Strom Gesamt – Gesamtzähler (kWh, alternativ)", group: "total", kind: "energy" },
+  { key: "waerme_gesamt", label: "Wärme / Umweltertrag Gesamt (kWh, alternativ)", group: "total", kind: "energy" },
+  { key: "aussen_temp", label: "Außentemperatur (°C → Ø, Min & Max auto)", group: "opt", kind: "temp_minmax" },
+  { key: "vl_temp", label: "Vorlauftemperatur (°C → Ø auto)", group: "opt", kind: "temp" },
+  { key: "rl_temp", label: "Rücklauftemperatur (°C → Ø auto)", group: "opt", kind: "temp" },
+  { key: "raum_temp", label: "Raumtemperatur (°C → Ø auto)", group: "opt", kind: "temp" },
+  { key: "takte", label: "Kompressorstarts – Gesamtzähler", group: "opt", kind: "counter" },
+  { key: "abtauungen", label: "Abtauzyklen – Gesamtzähler", group: "opt", kind: "counter" },
+];
+
 // Zuordnung von Karten-Feld -> moegliche Attributnamen in einem Snapshot-Sensor
 const SNAPSHOT_ATTR_MAP = {
   zeitraum_entity: ["zeitraum", "period", "datum"],
@@ -130,7 +149,7 @@ function parseHaNumber(raw) {
   if (["unavailable", "unknown", "none", "nan", "null", "inf", "-inf"].includes(low)) {
     return { ok: false, invalid: true, value: null, raw: s };
   }
-  const cleaned = s.replace(/\s*(kwh|wh|°c|c|m²|m2|%)$/i, "").replace(",", ".");
+  const cleaned = s.replace(/\s*(kwh|mwh|wh|°c|c|m²|m2|%)$/i, "").replace(",", ".");
   const n = Number(cleaned);
   if (!Number.isFinite(n)) {
     return { ok: false, invalid: true, value: null, raw: s };
@@ -170,6 +189,23 @@ function getEffectiveCardWidth(cfg) {
     return Math.max(1, Math.min(4, Math.round(gridCols / 12)));
   }
   return cfg?.layout_mode === "side_by_side" ? 2 : 1;
+}
+
+function resolveSensorMode(cfg) {
+  if (cfg?.sensor_mode === "base" || cfg?.sensor_mode === "periods") {
+    return cfg.sensor_mode;
+  }
+  // Rueckwaertskompatibel: Bestehende Konfigurationen mit periods behalten "periods"
+  const hasBase = BASE_SENSOR_FIELDS.some((f) => Boolean(cfg?.base_sensors?.[f.key] && String(cfg.base_sensors[f.key]).trim()));
+  if (hasBase) return "base";
+  const hasPeriods = PERIOD_TYPES.some((p) => {
+    const pc = cfg?.periods?.[p.key] || cfg?.periods?.[p.key.toLowerCase()];
+    const ppc = cfg?.periods_previous?.[p.key] || cfg?.periods_previous?.[p.key.toLowerCase()];
+    const c1 = pc && SENSOR_FIELDS.some((f) => Boolean(pc[f.key] && String(pc[f.key]).trim()));
+    const c2 = ppc && (Boolean(ppc.snapshot_entity) || SENSOR_FIELDS.some((f) => Boolean(ppc[f.key] && String(ppc[f.key]).trim())));
+    return c1 || c2;
+  });
+  return hasPeriods ? "periods" : "base";
 }
 
 function readStoredTheme() {
@@ -254,34 +290,70 @@ function getIsoWeekRangeText(year, week) {
   return `${fmt(monday)}–${fmt(sunday)}`;
 }
 
-function computeDefaultPeriod(typ, mode = "previous") {
+function fmtIsoDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function computePeriodWindow(typ, offset = -1, pazStartMonth = 5) {
   const now = new Date();
-  const isPrev = mode === "previous";
+  const off = Math.min(0, Math.round(Number(offset) || 0));
+  const startMonth = Math.max(1, Math.min(12, Math.round(Number(pazStartMonth) || 5)));
+
+  let start, endExclusive, zeitraum, granularity;
 
   if (typ === "TAZ") {
-    const d = new Date(now);
-    if (isPrev) d.setDate(d.getDate() - 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + off, 0, 0, 0, 0);
+    endExclusive = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 0, 0, 0, 0);
+    zeitraum = fmtIsoDate(start);
+    granularity = "hour";
+  } else if (typ === "WAZ") {
+    const dow = now.getDay(); // 0=So..6=Sa
+    const daysSinceMon = (dow + 6) % 7;
+    const currMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysSinceMon, 0, 0, 0, 0);
+    start = new Date(currMon.getFullYear(), currMon.getMonth(), currMon.getDate() + off * 7, 0, 0, 0, 0);
+    endExclusive = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7, 0, 0, 0, 0);
+    const info = getISOWeekInfo(start);
+    zeitraum = `${info.year}-KW${String(info.week).padStart(2, "0")}`;
+    granularity = "hour";
+  } else if (typ === "MAZ") {
+    start = new Date(now.getFullYear(), now.getMonth() + off, 1, 0, 0, 0, 0);
+    endExclusive = new Date(start.getFullYear(), start.getMonth() + 1, 1, 0, 0, 0, 0);
+    zeitraum = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
+    granularity = "day";
+  } else if (typ === "JAZ") {
+    const y = now.getFullYear() + off;
+    start = new Date(y, 0, 1, 0, 0, 0, 0);
+    endExclusive = new Date(y + 1, 0, 1, 0, 0, 0, 0);
+    zeitraum = String(y);
+    granularity = "day";
+  } else {
+    // PAZ
+    const baseStartY = (now.getMonth() + 1) >= startMonth ? now.getFullYear() : now.getFullYear() - 1;
+    const startY = baseStartY + off;
+    start = new Date(startY, startMonth - 1, 1, 0, 0, 0, 0);
+    endExclusive = new Date(startY + 1, startMonth - 1, 1, 0, 0, 0, 0);
+    const lastDay = new Date(endExclusive.getTime() - 1000);
+    zeitraum = `${fmtIsoDate(start)} bis ${fmtIsoDate(lastDay)}`;
+    granularity = "day";
   }
-  if (typ === "WAZ") {
-    const d = new Date(now);
-    if (isPrev) d.setDate(d.getDate() - 7);
-    const info = getISOWeekInfo(d);
-    return `${info.year}-KW${String(info.week).padStart(2, "0")}`;
-  }
-  if (typ === "MAZ") {
-    const d = new Date(now.getFullYear(), now.getMonth() - (isPrev ? 1 : 0), 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  }
-  if (typ === "JAZ") {
-    return String(now.getFullYear() - (isPrev ? 1 : 0));
-  }
-  if (typ === "PAZ") {
-    const y = now.getMonth() >= 4 ? now.getFullYear() : now.getFullYear() - 1;
-    const startY = isPrev ? y - 1 : y;
-    return `${startY}-05-01 bis ${startY + 1}-04-30`;
-  }
-  return "";
+
+  const isOngoing = off === 0;
+  // 1 Sekunde vor naechster Grenze, damit der Folge-Bucket nie mit eingelesen wird
+  const queryEnd = isOngoing ? now : new Date(endExclusive.getTime() - 1000);
+
+  return {
+    start,
+    endExclusive,
+    queryEnd,
+    zeitraum,
+    granularity,
+    isOngoing,
+    offset: off,
+  };
+}
+
+function computeDefaultPeriod(typ, mode = "previous", pazStartMonth = 5) {
+  return computePeriodWindow(typ, mode === "current" ? 0 : -1, pazStartMonth).zeitraum;
 }
 
 function formatPeriodDisplay(typ, zeitraum, shortForm = false) {
@@ -308,6 +380,102 @@ function formatPeriodDisplay(typ, zeitraum, shortForm = false) {
     return shortForm ? `${d}.${m}.` : `${d}.${m}.${y}`;
   }
   return z;
+}
+
+// ---- HA-Langzeitstatistik-Auswertung ----
+
+function getEnergyScaleFactor(entityState) {
+  const u = String(entityState?.attributes?.unit_of_measurement || "").trim().toLowerCase();
+  if (u === "wh") return 0.001;
+  if (u === "mwh") return 1000;
+  return 1;
+}
+
+function extractCounterDelta(rows, entityState, isOngoingPeriod, isEnergy = true) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+
+  let hasChange = false;
+  let sumChange = 0;
+  for (const r of rows) {
+    if (typeof r.change === "number" && Number.isFinite(r.change)) {
+      hasChange = true;
+      sumChange += r.change;
+    }
+  }
+
+  let delta = null;
+  if (hasChange) {
+    delta = sumChange;
+  } else {
+    const sums = rows.map((r) => r.sum).filter((v) => typeof v === "number" && Number.isFinite(v));
+    if (sums.length >= 2) {
+      delta = sums[sums.length - 1] - sums[0];
+    } else if (sums.length === 1) {
+      delta = 0;
+    }
+  }
+
+  if (delta === null) return null;
+
+  // Laufende unvollstaendige Stunde bei aktuellem Zeitraum ergaenzen (nur bei total_increasing)
+  if (isOngoingPeriod && entityState && entityState.attributes?.state_class === "total_increasing") {
+    const lastRow = rows[rows.length - 1];
+    const curParsed = parseHaNumber(entityState.state);
+    const nowMs = Date.now();
+    if (
+      curParsed.ok &&
+      typeof lastRow?.state === "number" &&
+      Number.isFinite(lastRow.state) &&
+      curParsed.value >= lastRow.state &&
+      typeof lastRow.end === "number" &&
+      (nowMs - lastRow.end) >= 0 &&
+      (nowMs - lastRow.end) < 2.5 * 3600 * 1000
+    ) {
+      delta += (curParsed.value - lastRow.state);
+    }
+  }
+
+  const scale = isEnergy ? getEnergyScaleFactor(entityState) : 1;
+  return Math.max(0, delta * scale);
+}
+
+function extractTempStats(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { mean: null, min: null, max: null };
+  }
+  let meanSum = 0;
+  let meanWeight = 0;
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+
+  for (const r of rows) {
+    const m = (typeof r.mean === "number" && Number.isFinite(r.mean))
+      ? r.mean
+      : ((typeof r.state === "number" && Number.isFinite(r.state)) ? r.state : null);
+    if (m !== null) {
+      const w = (typeof r.start === "number" && typeof r.end === "number" && r.end > r.start)
+        ? (r.end - r.start)
+        : 1;
+      meanSum += m * w;
+      meanWeight += w;
+    }
+    if (typeof r.min === "number" && Number.isFinite(r.min)) {
+      if (r.min < minVal) minVal = r.min;
+    } else if (m !== null && m < minVal) {
+      minVal = m;
+    }
+    if (typeof r.max === "number" && Number.isFinite(r.max)) {
+      if (r.max > maxVal) maxVal = r.max;
+    } else if (m !== null && m > maxVal) {
+      maxVal = m;
+    }
+  }
+
+  return {
+    mean: meanWeight > 0 ? meanSum / meanWeight : null,
+    min: Number.isFinite(minVal) ? minVal : null,
+    max: Number.isFinite(maxVal) ? maxVal : null,
+  };
 }
 
 // Reiner JS-SHA-256-Fallback (wichtig fuer lokale HTTP-HA-Instanzen ohne crypto.subtle!)
@@ -391,17 +559,15 @@ class WpStatistikCard extends HTMLElement {
     this._config = null;
     this._hass = null;
 
-    // Ansicht im Tabs-Modus: "erfassen" | "archiv"
     this._view = "erfassen";
-
-    // Lokaler Theme-Umschalter ("light" | "dark" | null = Config/Auto)
     this._themeOverride = readStoredTheme();
 
     // Erfassen-State
     this._activeType = "MAZ";
     this._periodMode = "previous";
+    this._periodOffset = -1; // 0 = aktuell, -1 = vorherig, -2 = vorletzter ...
     this._editOpen = false;
-    this._overrides = {}; // Key: `${typ}_${periodMode}`
+    this._overrides = {};
     this._zuheizung = [];
     this._zuheizungHinweis = "";
     this._kommentar = "";
@@ -409,6 +575,14 @@ class WpStatistikCard extends HTMLElement {
     this._confirmTimer = null;
     this._sending = false;
     this._feedback = null;
+
+    // HA Langzeitstatistik-State (fuer Basis-Sensoren-Modus)
+    this._statsCache = new Map();
+    this._statsLoading = false;
+    this._statsError = null;
+    this._statsReqId = 0;
+    this._statsData = null;
+    this._statsLoadedKey = "";
 
     // Archiv-State
     this._archiveEntries = [];
@@ -436,11 +610,13 @@ class WpStatistikCard extends HTMLElement {
   static getStubConfig() {
     return {
       title: "WP-Statistik Community",
+      sensor_mode: "base",
       layout_mode: "tabs",
       card_width: 1,
       theme_mode: "auto",
       default_type: "MAZ",
       default_period_mode: "previous",
+      paz_start_month: 5,
       umweltertrag_modus: false,
       show_unconfigured_tabs: false,
       show_archive_tab: true,
@@ -455,15 +631,14 @@ class WpStatistikCard extends HTMLElement {
       verteilung: "Heizkörper (HK)",
       messmethode: "intern",
       pin: "",
-      periods: {
-        MAZ: {
-          strom_heizen: "",
-          waerme_heizen: "",
-          strom_ww: "",
-          waerme_ww: "",
-          aussen_temp: "",
-        },
+      base_sensors: {
+        strom_heizen: "",
+        waerme_heizen: "",
+        strom_ww: "",
+        waerme_ww: "",
+        aussen_temp: "",
       },
+      periods: {},
       periods_previous: {},
     };
   }
@@ -471,15 +646,16 @@ class WpStatistikCard extends HTMLElement {
   setConfig(config) {
     if (!config) throw new Error("Konfiguration fehlt.");
     const prevThemeCfg = this._config?.theme_mode;
-    this._config = {
+    const merged = {
       title: "WP-Statistik Community",
       api_url: DEFAULT_API_URL,
       tool_url: DEFAULT_TOOL_URL,
       layout_mode: "tabs",
       card_width: null,
-      theme_mode: "auto", // "auto" | "light" | "dark"
+      theme_mode: "auto",
       default_type: "MAZ",
       default_period_mode: "previous",
+      paz_start_month: 5,
       umweltertrag_modus: false,
       show_unconfigured_tabs: false,
       show_archive_tab: true,
@@ -488,12 +664,14 @@ class WpStatistikCard extends HTMLElement {
       messmethode: "intern",
       foren: [],
       forum_freitext: "",
+      base_sensors: {},
       periods: {},
       periods_previous: {},
       ...config,
     };
+    merged.sensor_mode = resolveSensorMode(merged);
+    this._config = merged;
 
-    // Wenn der Nutzer im Editor das Farbschema gezielt aendert, lokalen Override zuruecksetzen
     if (prevThemeCfg !== undefined && prevThemeCfg !== this._config.theme_mode) {
       this._themeOverride = null;
       writeStoredTheme(null);
@@ -503,11 +681,16 @@ class WpStatistikCard extends HTMLElement {
     const preferred = String(this._config.default_type || "MAZ").toUpperCase();
     this._activeType = available.includes(preferred) ? preferred : (available[0] || "MAZ");
     this._periodMode = this._config.default_period_mode === "current" ? "current" : "previous";
+    this._periodOffset = this._periodMode === "current" ? 0 : -1;
     if (this._config.show_archive_tab === false && this._view === "archiv") {
       this._view = "erfassen";
     }
     this._lastStateSignature = "";
+    this._statsLoadedKey = "";
 
+    if (this._isBaseMode() && this._hass) {
+      this._ensureBaseStatsLoaded(false);
+    }
     if (this._isSideBySide() && !this._archiveLoaded && !this._archiveLoading) {
       this._loadArchive(false);
     } else {
@@ -523,6 +706,16 @@ class WpStatistikCard extends HTMLElement {
       if (!this._rendered) this._render();
       return;
     }
+    if (this._isBaseMode()) {
+      const neededKey = this._getBaseStatsCacheKey();
+      if (neededKey && neededKey !== this._statsLoadedKey && !this._statsLoading) {
+        this._ensureBaseStatsLoaded(false);
+      } else if (!this._rendered) {
+        this._render();
+      }
+      return;
+    }
+
     const sig = this._computeSensorSignature();
     if (sig !== this._lastStateSignature || !this._rendered) {
       this._lastStateSignature = sig;
@@ -532,6 +725,10 @@ class WpStatistikCard extends HTMLElement {
         this._updateLivePreviewOnly();
       }
     }
+  }
+
+  _isBaseMode() {
+    return this._config?.sensor_mode === "base";
   }
 
   _isDarkMode() {
@@ -568,7 +765,135 @@ class WpStatistikCard extends HTMLElement {
     };
   }
 
-  // ---- Erfassen-Logik ----
+  // ---- Basis-Sensoren & HA-Langzeitstatistik ----
+
+  _getConfiguredBaseSensors() {
+    const bs = this._config?.base_sensors || {};
+    const out = {};
+    for (const f of BASE_SENSOR_FIELDS) {
+      const val = bs[f.key];
+      if (val && String(val).trim()) {
+        out[f.key] = String(val).trim();
+      }
+    }
+    return out;
+  }
+
+  _hasAnyBaseSensor() {
+    return Object.keys(this._getConfiguredBaseSensors()).length > 0;
+  }
+
+  _getCurrentBaseWindow() {
+    return computePeriodWindow(
+      this._activeType,
+      this._periodOffset,
+      this._config?.paz_start_month || 5
+    );
+  }
+
+  _getBaseStatsCacheKey() {
+    if (!this._isBaseMode()) return "";
+    const bs = this._getConfiguredBaseSensors();
+    const ids = Object.entries(bs).map(([k, v]) => `${k}=${v}`).sort().join(",");
+    if (!ids) return "";
+    const win = this._getCurrentBaseWindow();
+    return `${this._activeType}|${win.zeitraum}|${win.granularity}|${ids}`;
+  }
+
+  async _ensureBaseStatsLoaded(force = false) {
+    if (!this._isBaseMode() || !this._hass) return;
+    const bs = this._getConfiguredBaseSensors();
+    const uniqueIds = [...new Set(Object.values(bs))];
+    if (uniqueIds.length === 0) {
+      this._statsData = null;
+      this._statsLoadedKey = "";
+      this._statsError = null;
+      this._render();
+      return;
+    }
+
+    const win = this._getCurrentBaseWindow();
+    const cacheKey = this._getBaseStatsCacheKey();
+    const ttl = win.isOngoing ? STATS_CACHE_CURRENT_TTL_MS : STATS_CACHE_PAST_TTL_MS;
+    const cached = this._statsCache.get(cacheKey);
+
+    if (!force && cached && (Date.now() - cached.ts < ttl)) {
+      this._statsData = cached.parsed;
+      this._statsLoadedKey = cacheKey;
+      this._statsError = null;
+      this._statsLoading = false;
+      this._render();
+      return;
+    }
+
+    const reqId = ++this._statsReqId;
+    this._statsLoading = true;
+    this._statsError = null;
+    this._statsLoadedKey = cacheKey;
+    this._render();
+
+    try {
+      const rawStats = await this._hass.callWS({
+        type: "recorder/statistics_during_period",
+        start_time: win.start.toISOString(),
+        end_time: win.queryEnd.toISOString(),
+        statistic_ids: uniqueIds,
+        period: win.granularity,
+        types: ["change", "sum", "mean", "min", "max", "state"],
+      });
+
+      if (reqId !== this._statsReqId) return; // veraltete Antwort verwerfen
+
+      const startMs = win.start.getTime() - 1000;
+      const endMs = win.endExclusive.getTime() - 1;
+      const parsed = {};
+      const missingStats = [];
+
+      for (const f of BASE_SENSOR_FIELDS) {
+        const entId = bs[f.key];
+        if (!entId) continue;
+        const st = this._hass.states?.[entId];
+        const rawRows = Array.isArray(rawStats?.[entId]) ? rawStats[entId] : [];
+        const rows = rawRows.filter((r) => {
+          if (typeof r.start !== "number") return true;
+          return r.start >= startMs && r.start <= endMs;
+        });
+
+        if (rows.length === 0) {
+          missingStats.push({ key: f.key, label: f.label, entity: entId, kind: f.kind });
+          continue;
+        }
+
+        if (f.kind === "energy" || f.kind === "counter") {
+          parsed[f.key] = extractCounterDelta(rows, st, win.isOngoing, f.kind === "energy");
+        } else if (f.kind === "temp_minmax") {
+          const ts = extractTempStats(rows);
+          parsed.aussen_temp = ts.mean;
+          parsed.min_at = ts.min;
+          parsed.max_at = ts.max;
+        } else if (f.kind === "temp") {
+          const ts = extractTempStats(rows);
+          parsed[f.key] = ts.mean;
+        }
+      }
+
+      const resultObj = { values: parsed, missingStats, window: win, loadedAt: Date.now() };
+      this._statsCache.set(cacheKey, { ts: Date.now(), parsed: resultObj });
+      this._statsData = resultObj;
+      this._statsError = null;
+    } catch (err) {
+      if (reqId !== this._statsReqId) return;
+      this._statsData = null;
+      this._statsError = `HA-Langzeitstatistik konnte nicht geladen werden: ${err?.message || err}`;
+    } finally {
+      if (reqId === this._statsReqId) {
+        this._statsLoading = false;
+        this._render();
+      }
+    }
+  }
+
+  // ---- Erfassen-Logik (Beide Modi) ----
 
   _getPeriodConfig(typ) {
     const periods = this._config?.periods || {};
@@ -588,13 +913,16 @@ class WpStatistikCard extends HTMLElement {
   }
 
   _hasAnySensor(typ) {
+    if (this._isBaseMode()) {
+      return this._hasAnyBaseSensor();
+    }
     const pc = this._getPeriodConfig(typ);
     if (SENSOR_FIELDS.some((f) => Boolean(pc[f.key] && String(pc[f.key]).trim()))) return true;
     return this._hasDedicatedPreviousSource(typ);
   }
 
   _getVisibleTypes() {
-    if (this._config?.show_unconfigured_tabs) {
+    if (this._isBaseMode() || this._config?.show_unconfigured_tabs) {
       return PERIOD_TYPES.map((p) => p.key);
     }
     const configured = PERIOD_TYPES.map((p) => p.key).filter((k) => this._hasAnySensor(k));
@@ -634,6 +962,9 @@ class WpStatistikCard extends HTMLElement {
   }
 
   _getOverrideKey() {
+    if (this._isBaseMode()) {
+      return `base_${this._activeType}_${this._periodOffset}`;
+    }
     return `${this._activeType}_${this._periodMode}`;
   }
 
@@ -711,21 +1042,30 @@ class WpStatistikCard extends HTMLElement {
       return { value: parsed.value, source: "manual", invalid: parsed.invalid, entity: null, raw: ovVal };
     }
 
+    // Modus 1: Basis-Sensoren aus HA-Langzeitstatistik
+    if (this._isBaseMode()) {
+      const vals = this._statsData?.values || {};
+      if (Object.prototype.hasOwnProperty.call(vals, fieldKey)) {
+        const v = vals[fieldKey];
+        if (v !== null && v !== undefined && Number.isFinite(v)) {
+          return { value: v, source: "stats", invalid: false, entity: this._config?.base_sensors?.[fieldKey] || null };
+        }
+      }
+      return { value: null, source: "none", invalid: false, entity: null };
+    }
+
+    // Modus 2: Eigene Zeiträume / Snapshots
     const typ = this._activeType;
     const pc = this._getPeriodConfig(typ);
     const ppc = this._getPrevPeriodConfig(typ);
 
-    // Modus "Vorherig" (Gestern / Vormonat / Vorwoche / Vorjahr)
     if (this._periodMode === "previous" && sourceCtx?.usePreviousBranch) {
-      // 1. Expliziter Vorperioden-Sensor hat oberste Prioritaet
       if (ppc[fieldKey] && String(ppc[fieldKey]).trim()) {
         return this._readEntityOrAttr(ppc[fieldKey], isText);
       }
-      // 2. Snapshot-Sensor (z. B. sensor.wp_taz_vortag_snapshot)
       if (ppc.snapshot_entity && String(ppc.snapshot_entity).trim()) {
         return this._readSnapshotAttr(String(ppc.snapshot_entity).trim(), fieldKey, isText);
       }
-      // 3. Optional: HA Utility-Meter last_period Attribut der aktuellen Sensoren
       if (ppc.auto_last_period && !isText && pc[fieldKey]) {
         const baseEnt = String(pc[fieldKey]).split("::")[0].trim();
         const st = this._hass?.states?.[baseEnt];
@@ -744,37 +1084,41 @@ class WpStatistikCard extends HTMLElement {
       return { value: null, source: "none", invalid: false, entity: null };
     }
 
-    // Standard-Modus: aktuelle Sensoren aus periods[typ]
     return this._readEntityOrAttr(pc[fieldKey], isText);
   }
 
   _collectData() {
     const cfg = this._config || {};
     const typ = this._activeType;
+    const isBase = this._isBaseMode();
     const pc = this._getPeriodConfig(typ);
     const ppc = this._getPrevPeriodConfig(typ);
 
-    const hasPrevBranch = this._hasDedicatedPreviousSource(typ);
-    const usePreviousBranch = this._periodMode === "previous" && hasPrevBranch;
+    const hasPrevBranch = !isBase && this._hasDedicatedPreviousSource(typ);
+    const usePreviousBranch = !isBase && this._periodMode === "previous" && hasPrevBranch;
     const usingSnapshot = usePreviousBranch && Boolean(ppc.snapshot_entity && String(ppc.snapshot_entity).trim());
-    const snapshotIsTotalHeat = ppc.snapshot_waerme_ist_gesamt !== false; // Standard: true
+    const snapshotIsTotalHeat = ppc.snapshot_waerme_ist_gesamt !== false;
 
-    // Hinweis, wenn Nutzer auf Gestern/Vormonat wechselt, aber keine eigenen Vorperioden-Sensoren hinterlegt hat
     const switchedWithoutPrevSensors =
+      !isBase &&
       this._periodMode === "previous" &&
       !hasPrevBranch &&
       cfg.default_period_mode === "current";
     const switchedWithoutCurrSensors =
+      !isBase &&
       this._periodMode === "current" &&
       !SENSOR_FIELDS.some((f) => Boolean(pc[f.key] && String(pc[f.key]).trim())) &&
       hasPrevBranch;
 
     const sourceCtx = { usePreviousBranch };
 
-    // Split vs. Total erkennen (inkl. Snapshot-Attribute!)
     let hasSplitConfig = false;
     let hasTotalConfig = false;
-    if (usePreviousBranch) {
+    if (isBase) {
+      const bs = this._getConfiguredBaseSensors();
+      hasSplitConfig = Boolean(bs.strom_heizen || bs.waerme_heizen || bs.strom_ww || bs.waerme_ww);
+      hasTotalConfig = Boolean(bs.strom_gesamt || bs.waerme_gesamt);
+    } else if (usePreviousBranch) {
       hasSplitConfig = Boolean(ppc.strom_heizen || ppc.waerme_heizen || ppc.strom_ww || ppc.waerme_ww);
       hasTotalConfig = Boolean(ppc.strom_gesamt || ppc.waerme_gesamt);
       if (!hasSplitConfig && !hasTotalConfig && usingSnapshot) {
@@ -798,15 +1142,15 @@ class WpStatistikCard extends HTMLElement {
     }
     const mode = hasSplitConfig ? "split" : (hasTotalConfig ? "total" : "split");
 
-    const zeitraumSensor = this._readMetric("zeitraum_entity", true, sourceCtx);
     const ov = this._getOverrides();
     let zeitraum = "";
     if (Object.prototype.hasOwnProperty.call(ov, "zeitraum") && ov.zeitraum !== "") {
       zeitraum = String(ov.zeitraum).trim();
-    } else if (zeitraumSensor.value) {
-      zeitraum = zeitraumSensor.value;
+    } else if (isBase) {
+      zeitraum = this._getCurrentBaseWindow().zeitraum;
     } else {
-      zeitraum = computeDefaultPeriod(typ, this._periodMode);
+      const zeitraumSensor = this._readMetric("zeitraum_entity", true, sourceCtx);
+      zeitraum = zeitraumSensor.value || computeDefaultPeriod(typ, this._periodMode, cfg.paz_start_month || 5);
     }
 
     const sh = this._readMetric("strom_heizen", false, sourceCtx);
@@ -825,7 +1169,6 @@ class WpStatistikCard extends HTMLElement {
     const takte = this._readMetric("takte", false, sourceCtx);
     const abtauungen = this._readMetric("abtauungen", false, sourceCtx);
 
-    // Bei Snapshot mit fertiger Gesamtwaerme NICHT nochmals +Strom addieren!
     const snapshotCoversHeat = usingSnapshot && snapshotIsTotalHeat && (
       whRaw.source === "snapshot" || wwwRaw.source === "snapshot" || wgRaw.source === "snapshot"
     );
@@ -869,6 +1212,19 @@ class WpStatistikCard extends HTMLElement {
       waermeGesamt = addUmwelt(wgRaw, sg);
     }
 
+    if (isBase && this._statsData?.missingStats?.length > 0) {
+      const missingEnergy = this._statsData.missingStats.filter((m) => m.kind === "energy");
+      const missingOpt = this._statsData.missingStats.filter((m) => m.kind !== "energy");
+      if (missingEnergy.length > 0 && (stromGesamt === null || waermeGesamt === null)) {
+        blockingErrors.push(
+          `Keine HA-Langzeitstatistik für ${missingEnergy.map((m) => m.entity).join(", ")} in diesem Zeitraum (state_class: total_increasing prüfen oder anderen Zeitraum wählen).`
+        );
+      }
+      for (const m of missingOpt) {
+        warnings.push(`Keine Statistik für ${m.entity} in diesem Zeitraum – wird ausgelassen.`);
+      }
+    }
+
     const optCheck = [
       ["Ø AT", at], ["Min. AT", minAt], ["Max. AT", maxAt],
       ["Ø VL", vl], ["Ø RL", rl], ["Ø RT", rt],
@@ -893,17 +1249,22 @@ class WpStatistikCard extends HTMLElement {
     if (!zeitraum) {
       blockingErrors.push("Zeitraum fehlt.");
     }
+    if (isBase && this._statsError) {
+      blockingErrors.push(this._statsError);
+    }
     if (usingSnapshot && stromGesamt === null && waermeGesamt === null && blockingErrors.length === 0) {
       blockingErrors.push(`Snapshot-Sensor (${ppc.snapshot_entity}) enthält noch keine Messwerte.`);
     }
-    if (stromGesamt === null || stromGesamt <= 0) {
-      if (blockingErrors.length === 0) blockingErrors.push("Stromverbrauch Gesamt muss > 0 kWh sein.");
-    }
-    if (waermeGesamt === null || waermeGesamt <= 0) {
-      if (blockingErrors.length === 0) blockingErrors.push("Erzeugte Wärme Gesamt muss > 0 kWh sein.");
-    }
-    if (azGesamt !== null && (azGesamt < 0.5 || azGesamt > 12)) {
-      blockingErrors.push(`Unplausible Arbeitszahl (${fmtNum(azGesamt, 2)}) – bitte Strom- und Wärmesensoren prüfen.`);
+    if (!(isBase && this._statsLoading)) {
+      if (stromGesamt === null || stromGesamt <= 0) {
+        if (blockingErrors.length === 0) blockingErrors.push("Stromverbrauch Gesamt muss > 0 kWh sein.");
+      }
+      if (waermeGesamt === null || waermeGesamt <= 0) {
+        if (blockingErrors.length === 0) blockingErrors.push("Erzeugte Wärme Gesamt muss > 0 kWh sein.");
+      }
+      if (azGesamt !== null && (azGesamt < 0.5 || azGesamt > 12)) {
+        blockingErrors.push(`Unplausible Arbeitszahl (${fmtNum(azGesamt, 2)}) – bitte Strom- und Wärmesensoren prüfen.`);
+      }
     }
 
     const forenArr = Array.isArray(cfg.foren) ? cfg.foren.filter(Boolean) : [];
@@ -913,6 +1274,7 @@ class WpStatistikCard extends HTMLElement {
     return {
       typ,
       mode,
+      isBase,
       umweltMode: effectiveUmweltMode,
       usingSnapshot,
       snapshotCoversHeat,
@@ -1001,7 +1363,7 @@ class WpStatistikCard extends HTMLElement {
 
   async _handleSend() {
     const d = this._collectData();
-    if (d.blockingErrors.length > 0 || this._sending) return;
+    if (d.blockingErrors.length > 0 || this._sending || (d.isBase && this._statsLoading)) return;
 
     if (!this._confirmStep) {
       this._confirmStep = true;
@@ -1441,7 +1803,6 @@ class WpStatistikCard extends HTMLElement {
     const azBg = isDarkTheme ? azStyle.darkBg : azStyle.bg;
     const azBorder = isDarkTheme ? azStyle.darkBorder : azStyle.border;
 
-    // Saubere, helle Farbpalette fuer Light Mode & modernes Slate-Dark fuer Dark Mode
     const t = isDarkTheme ? {
       cardBg: "#111827",
       cardBorder: "#1f2937",
@@ -1520,11 +1881,8 @@ class WpStatistikCard extends HTMLElement {
           cursor: pointer;
           padding: 0;
           line-height: 1;
-          transition: background 0.15s, border-color 0.15s;
         }
-        .theme-btn:hover {
-          border-color: var(--primary-color, #2563eb);
-        }
+        .theme-btn:hover { border-color: var(--primary-color, #2563eb); }
         .logo-badge {
           width: 28px;
           height: 28px;
@@ -1577,7 +1935,6 @@ class WpStatistikCard extends HTMLElement {
           color: #fff;
         }
 
-        /* Split-Layout (Nebeneinander) */
         .split-layout {
           display: grid;
           grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
@@ -1614,7 +1971,6 @@ class WpStatistikCard extends HTMLElement {
           }
         }
 
-        /* Im breiten Tabs-Modus: KPIs mehrspaltig & Archiv zweispaltig */
         .tabs-mode-archiv-grid { display: block; }
         @container wpcard (min-width: 720px) {
           .tabs-mode-kpis {
@@ -1672,7 +2028,7 @@ class WpStatistikCard extends HTMLElement {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 8px;
+          gap: 6px;
           flex-wrap: wrap;
           margin-bottom: 10px;
           padding: 7px 10px;
@@ -1681,7 +2037,38 @@ class WpStatistikCard extends HTMLElement {
           border: 1px solid ${t.border};
           font-size: 12px;
         }
+        .period-nav {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+        }
+        .step-btn {
+          width: 24px;
+          height: 24px;
+          border-radius: 6px;
+          border: 1px solid ${t.borderStrong};
+          background: ${t.btnSecBg};
+          color: ${t.text};
+          font-size: 11px;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          padding: 0;
+          font-family: inherit;
+        }
+        .step-btn:disabled {
+          opacity: 0.35;
+          cursor: not-allowed;
+        }
         .period-text { font-weight: 600; color: ${t.text}; }
+        .period-controls {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+        }
         .period-switch {
           display: inline-flex;
           border-radius: 7px;
@@ -1994,12 +2381,7 @@ class WpStatistikCard extends HTMLElement {
           margin-bottom: 4px;
           flex-wrap: wrap;
         }
-        .scatter-svg {
-          width: 100%;
-          height: auto;
-          display: block;
-          user-select: none;
-        }
+        .scatter-svg { width: 100%; height: auto; display: block; user-select: none; }
         .scatter-empty {
           padding: 16px 10px;
           text-align: center;
@@ -2030,13 +2412,8 @@ class WpStatistikCard extends HTMLElement {
           cursor: pointer;
           transition: border-color 0.15s, background 0.15s;
         }
-        .arch-row.own {
-          border-left: 3px solid var(--primary-color, #2563eb);
-        }
-        .arch-row.selected {
-          border-color: var(--primary-color, #2563eb);
-          background: ${t.selBg};
-        }
+        .arch-row.own { border-left: 3px solid var(--primary-color, #2563eb); }
+        .arch-row.selected { border-color: var(--primary-color, #2563eb); background: ${t.selBg}; }
         .arch-main { min-width: 0; flex: 1; }
         .arch-top {
           display: flex;
@@ -2057,12 +2434,7 @@ class WpStatistikCard extends HTMLElement {
           overflow: hidden;
           text-overflow: ellipsis;
         }
-        .arch-right {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          flex-shrink: 0;
-        }
+        .arch-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
         .az-pill {
           font-size: 12px;
           font-weight: 800;
@@ -2080,12 +2452,7 @@ class WpStatistikCard extends HTMLElement {
           cursor: pointer;
           font-family: inherit;
         }
-        .btn-del.confirm {
-          background: #dc2626;
-          border-color: #dc2626;
-          color: #fff;
-          font-weight: 700;
-        }
+        .btn-del.confirm { background: #dc2626; border-color: #dc2626; color: #fff; font-weight: 700; }
         .arch-detail {
           margin-bottom: 8px;
           padding: 8px 10px;
@@ -2147,7 +2514,7 @@ class WpStatistikCard extends HTMLElement {
   _renderErfassenBody(d, azStyle, isDarkTheme, isSideBySide) {
     const cfg = this._config;
     const visibleTypes = this._getVisibleTypes();
-    const canSend = d.blockingErrors.length === 0 && !this._sending;
+    const canSend = d.blockingErrors.length === 0 && !this._sending && !(d.isBase && this._statsLoading);
 
     const periodToggleLabels = {
       TAZ: ["Gestern", "Heute"],
@@ -2157,6 +2524,9 @@ class WpStatistikCard extends HTMLElement {
       PAZ: ["Vorperiode", "Akt. Periode"],
     };
     const [prevLbl, currLbl] = periodToggleLabels[d.typ] || ["Vorherig", "Aktuell"];
+
+    const isPrevActive = d.isBase ? this._periodOffset === -1 : this._periodMode === "previous";
+    const isCurrActive = d.isBase ? this._periodOffset === 0 : this._periodMode === "current";
 
     const subKpis = [];
     if (d.aussenTemp !== null || d.minAt !== null || d.maxAt !== null) {
@@ -2194,19 +2564,30 @@ class WpStatistikCard extends HTMLElement {
       </div>
 
       <div class="period-bar">
-        <div class="period-text">
-          ${d.typ}: ${escapeHtml(d.zeitraumDisplay)}
-          ${d.hasManualOverrides ? ' <span style="opacity:0.75">(angepasst)</span>' : ""}
+        <div class="period-nav">
+          ${d.isBase ? `<button class="step-btn" id="btn-step-prev" title="Einen Zeitraum zurück">◀</button>` : ""}
+          <div class="period-text">
+            ${d.typ}: ${escapeHtml(d.zeitraumDisplay)}
+            ${d.hasManualOverrides ? ' <span style="opacity:0.75">(angepasst)</span>' : ""}
+          </div>
+          ${d.isBase ? `<button class="step-btn" id="btn-step-next" ${this._periodOffset >= 0 ? "disabled" : ""} title="Einen Zeitraum vor">▶</button>` : ""}
         </div>
-        <div class="period-switch">
-          <button class="${this._periodMode === "previous" ? "active" : ""}" data-pmode="previous">${prevLbl}</button>
-          <button class="${this._periodMode === "current" ? "active" : ""}" data-pmode="current">${currLbl}</button>
+        <div class="period-controls">
+          <div class="period-switch">
+            <button class="${isPrevActive ? "active" : ""}" data-pmode="previous">${prevLbl}</button>
+            <button class="${isCurrActive ? "active" : ""}" data-pmode="current">${currLbl}</button>
+          </div>
+          ${d.isBase ? `<button class="step-btn" id="btn-stats-refresh" title="HA-Statistik neu abrufen">${this._statsLoading ? "…" : "↻"}</button>` : ""}
         </div>
       </div>
 
+      ${d.isBase && this._statsLoading ? `
+        <div class="alert info">Lade Werte aus der Home-Assistant-Langzeitstatistik …</div>
+      ` : ""}
+
       ${d.switchedWithoutPrevSensors ? `
         <div class="alert warn">
-          Für <strong>${d.typ} (${prevLbl})</strong> sind noch keine eigenen Vorperioden- oder Snapshot-Sensoren hinterlegt – es werden die aktuellen Sensoren angezeigt. Ordne im Editor unter <em>2. Sensoren → Vorherig</em> z. B. deinen Snapshot-Sensor zu.
+          Für <strong>${d.typ} (${prevLbl})</strong> sind noch keine eigenen Vorperioden- oder Snapshot-Sensoren hinterlegt – es werden die aktuellen Sensoren angezeigt. Ordne im Editor unter <em>2. Sensoren → Vorherig</em> einen Snapshot-Sensor zu oder wechsle auf den Modus <em>Basis-Sensoren</em>.
         </div>
       ` : ""}
 
@@ -2218,7 +2599,9 @@ class WpStatistikCard extends HTMLElement {
 
       ${!d.hasConfiguredSensors && !d.hasManualOverrides ? `
         <div class="alert info">
-          Für <strong>${d.typ}</strong> sind noch keine Sensoren hinterlegt. Öffne den Karten-Editor (Stift-Symbol) oder nutze unten <em>„Werte anpassen“</em>.
+          ${d.isBase
+            ? `Noch keine <strong>Basis-Sensoren</strong> gewählt. Öffne den Karten-Editor (Stift-Symbol) unter <em>2. Sensoren</em> und wähle deine normalen Gesamtzähler (kWh) + Außentemperatur aus.`
+            : `Für <strong>${d.typ}</strong> sind noch keine Sensoren hinterlegt. Öffne den Karten-Editor (Stift-Symbol) oder nutze unten <em>„Werte anpassen“</em>.`}
         </div>
       ` : ""}
 
@@ -2267,6 +2650,7 @@ class WpStatistikCard extends HTMLElement {
       </div>
 
       <div class="badge-strip">
+        ${d.isBase ? `<span class="info-chip">📊 HA-Langzeitstatistik</span>` : ""}
         ${d.usingSnapshot ? `<span class="info-chip accent">📸 24h/Perioden-Snapshot aktiv</span>` : ""}
         ${d.umweltMode ? `<span class="info-chip accent">Umweltertrag + Strom aktiv</span>` : ""}
         ${cfg.pin ? `<span class="info-chip">🔒 PIN-Schutz aktiv</span>` : `<span class="info-chip">Ohne Schutz-PIN</span>`}
@@ -2555,9 +2939,7 @@ class WpStatistikCard extends HTMLElement {
 
   _bindEvents(d, showErfassen, showArchiv) {
     const themeBtn = this.shadowRoot.getElementById("btn-theme-toggle");
-    if (themeBtn) {
-      themeBtn.addEventListener("click", () => this._toggleTheme());
-    }
+    if (themeBtn) themeBtn.addEventListener("click", () => this._toggleTheme());
 
     this.shadowRoot.querySelectorAll("[data-view]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2580,8 +2962,13 @@ class WpStatistikCard extends HTMLElement {
           this._activeType = btn.dataset.tab;
           this._confirmStep = false;
           this._feedback = null;
-          this._lastStateSignature = this._computeSensorSignature();
-          this._render();
+          if (this._isBaseMode()) {
+            this._periodOffset = this._periodMode === "current" ? 0 : -1;
+            this._ensureBaseStatsLoaded(false);
+          } else {
+            this._lastStateSignature = this._computeSensorSignature();
+            this._render();
+          }
         });
       });
 
@@ -2590,10 +2977,43 @@ class WpStatistikCard extends HTMLElement {
           this._periodMode = btn.dataset.pmode;
           this._confirmStep = false;
           this._feedback = null;
-          this._lastStateSignature = this._computeSensorSignature();
-          this._render();
+          if (this._isBaseMode()) {
+            this._periodOffset = this._periodMode === "current" ? 0 : -1;
+            this._ensureBaseStatsLoaded(false);
+          } else {
+            this._lastStateSignature = this._computeSensorSignature();
+            this._render();
+          }
         });
       });
+
+      const stepPrev = this.shadowRoot.getElementById("btn-step-prev");
+      if (stepPrev) {
+        stepPrev.addEventListener("click", () => {
+          this._periodOffset -= 1;
+          this._periodMode = this._periodOffset === 0 ? "current" : "previous";
+          this._confirmStep = false;
+          this._feedback = null;
+          this._ensureBaseStatsLoaded(false);
+        });
+      }
+
+      const stepNext = this.shadowRoot.getElementById("btn-step-next");
+      if (stepNext) {
+        stepNext.addEventListener("click", () => {
+          if (this._periodOffset >= 0) return;
+          this._periodOffset = Math.min(0, this._periodOffset + 1);
+          this._periodMode = this._periodOffset === 0 ? "current" : "previous";
+          this._confirmStep = false;
+          this._feedback = null;
+          this._ensureBaseStatsLoaded(false);
+        });
+      }
+
+      const statsRefresh = this.shadowRoot.getElementById("btn-stats-refresh");
+      if (statsRefresh) {
+        statsRefresh.addEventListener("click", () => this._ensureBaseStatsLoaded(true));
+      }
 
       const toggleEdit = this.shadowRoot.getElementById("btn-toggle-edit");
       if (toggleEdit) {
@@ -2760,16 +3180,18 @@ class WpStatistikCardEditor extends HTMLElement {
     this._hass = null;
     this._editorSection = "stamm";
     this._sensorTab = "MAZ";
-    this._sensorPeriodSlot = "current"; // "current" (periods) | "previous" (periods_previous)
+    this._sensorPeriodSlot = "current";
     this._showPin = false;
     this._rendered = false;
   }
 
   setConfig(config) {
     this._config = JSON.parse(JSON.stringify(config || {}));
+    if (!this._config.base_sensors) this._config.base_sensors = {};
     if (!this._config.periods) this._config.periods = {};
     if (!this._config.periods_previous) this._config.periods_previous = {};
     if (!Array.isArray(this._config.foren)) this._config.foren = [];
+    this._config.sensor_mode = resolveSensorMode(this._config);
     const active = this.shadowRoot?.activeElement;
     if (!this._rendered || !active || (active.tagName !== "INPUT" && active.tagName !== "TEXTAREA")) {
       this._render();
@@ -2798,6 +3220,15 @@ class WpStatistikCardEditor extends HTMLElement {
 
   _setRoot(key, val) {
     this._config = { ...this._config, [key]: val };
+    this._emitConfig();
+  }
+
+  _setBaseSensor(fieldKey, entityId) {
+    const bs = { ...(this._config.base_sensors || {}) };
+    const cleanVal = String(entityId || "").trim();
+    if (cleanVal) bs[fieldKey] = cleanVal;
+    else delete bs[fieldKey];
+    this._config = { ...this._config, base_sensors: bs };
     this._emitConfig();
   }
 
@@ -2837,13 +3268,9 @@ class WpStatistikCardEditor extends HTMLElement {
     const isBool = typeof val === "boolean";
     const cleanVal = isBool ? val : String(val || "").trim();
 
-    if (isBool) {
-      current[fieldKey] = cleanVal;
-    } else if (cleanVal) {
-      current[fieldKey] = cleanVal;
-    } else {
-      delete current[fieldKey];
-    }
+    if (isBool) current[fieldKey] = cleanVal;
+    else if (cleanVal) current[fieldKey] = cleanVal;
+    else delete current[fieldKey];
 
     if (Object.keys(current).length > 0) container[typ] = current;
     else delete container[typ];
@@ -2873,12 +3300,15 @@ class WpStatistikCardEditor extends HTMLElement {
     const cfg = this._config || {};
     const hasNativePicker = Boolean(customElements.get("ha-entity-picker"));
     const sensorIds = hasNativePicker ? [] : this._getAllSensorEntities();
+    const sensorMode = resolveSensorMode(cfg);
+    const bs = cfg.base_sensors || {};
     const pcCurr = (cfg.periods && cfg.periods[this._sensorTab]) || {};
     const pcPrev = (cfg.periods_previous && cfg.periods_previous[this._sensorTab]) || {};
     const activePc = this._sensorPeriodSlot === "previous" ? pcPrev : pcCurr;
     const effWidth = getEffectiveCardWidth(cfg);
     const layoutMode = cfg.layout_mode === "side_by_side" ? "side_by_side" : "tabs";
     const themeMode = cfg.theme_mode || "auto";
+    const pazStart = Number(cfg.paz_start_month) || 5;
 
     const slotLabels = {
       TAZ: ["Aktuell (Heute)", "Vorherig (Gestern)"],
@@ -2931,6 +3361,15 @@ class WpStatistikCardEditor extends HTMLElement {
           font-family: inherit;
         }
         .hint { font-size: 11px; color: var(--secondary-text-color); line-height: 1.4; margin-top: 2px; }
+        .info-box {
+          padding: 9px 11px;
+          border-radius: 8px;
+          background: rgba(37,99,235,0.08);
+          border: 1px solid rgba(59,130,246,0.35);
+          font-size: 11.5px;
+          line-height: 1.45;
+          margin-bottom: 10px;
+        }
         .chips { display: flex; flex-wrap: wrap; gap: 6px; }
         .chip {
           padding: 4px 9px;
@@ -3086,22 +3525,16 @@ class WpStatistikCardEditor extends HTMLElement {
       ` : ""}
 
       ${this._editorSection === "sensoren" ? `
-        <div class="sub-tabs">
-          ${PERIOD_TYPES.map((p) => {
-            const count = this._countConfigured(cfg.periods?.[p.key]) + this._countConfigured(cfg.periods_previous?.[p.key]);
-            return `<button type="button" class="${this._sensorTab === p.key ? "active" : ""}" data-stab="${p.key}">
-              ${p.key}${count > 0 ? ` (${count})` : ""}
-            </button>`;
-          }).join("")}
-        </div>
-
-        <div class="seg-row" style="margin-bottom:10px;">
-          <button type="button" class="${this._sensorPeriodSlot === "current" ? "active" : ""}" data-pslot="current">
-            ${currSlotLbl} (${this._countConfigured(pcCurr)})
-          </button>
-          <button type="button" class="${this._sensorPeriodSlot === "previous" ? "active" : ""}" data-pslot="previous">
-            ${prevSlotLbl} (${this._countConfigured(pcPrev)})
-          </button>
+        <div class="field full" style="margin-bottom:10px;">
+          <label>Sensor-Modus</label>
+          <div class="seg-row">
+            <button type="button" class="${sensorMode === "base" ? "active" : ""}" data-smode="base">
+              ⚡ Einfach: Basis-Sensoren
+            </button>
+            <button type="button" class="${sensorMode === "periods" ? "active" : ""}" data-smode="periods">
+              🛠️ Erweitert: Eigene Zeiträume
+            </button>
+          </div>
         </div>
 
         ${!hasNativePicker ? `
@@ -3110,58 +3543,100 @@ class WpStatistikCardEditor extends HTMLElement {
           </datalist>
         ` : ""}
 
-        ${this._sensorPeriodSlot === "previous" ? `
-          <div class="hint" style="margin-bottom:10px;">
-            Hier hinterlegst du die Datenquelle für <strong>${prevSlotLbl}</strong>. Am einfachsten wählst du einen <strong>Snapshot-Sensor</strong> (z. B. <code>sensor.wp_taz_vortag_snapshot</code>), der alle Werte als Attribute enthält – oder du ordnest unten einzelne Vorperioden-Sensoren zu.
+        ${sensorMode === "base" ? `
+          <div class="info-box">
+            <strong>Ohne eigene Helfer oder YAML:</strong> Wähle einmalig deine normalen <strong>Gesamtzähler (kWh)</strong> und Temperatursensoren aus. Die Karte berechnet <strong>TAZ, WAZ, MAZ, JAZ und PAZ</strong> – inklusive <em>Gestern, Vorwoche, Vormonat, Vorjahr, Min/Max AT</em> und Blättern in die Vergangenheit (◀ / ▶) – automatisch aus der Home-Assistant-Langzeitstatistik.
           </div>
-          <div class="grid" style="margin-bottom:10px;">
-            <div class="group-title">Snapshot-Sensor (empfohlen)</div>
+          <div class="grid">
+            <div class="group-title">Getrennt: Heizen &amp; Warmwasser (Gesamtzähler)</div>
+            ${BASE_SENSOR_FIELDS.filter((f) => f.group === "split").map((f) => this._renderEntityField(f, bs[f.key] || "", hasNativePicker, "base")).join("")}
+            <div class="group-title">Alternativ: Nur Gesamtwerte (Gesamtzähler)</div>
+            ${BASE_SENSOR_FIELDS.filter((f) => f.group === "total").map((f) => this._renderEntityField(f, bs[f.key] || "", hasNativePicker, "base")).join("")}
+            <div class="group-title">Optionale Temperaturen &amp; Zähler</div>
+            ${BASE_SENSOR_FIELDS.filter((f) => f.group === "opt").map((f) => this._renderEntityField(f, bs[f.key] || "", hasNativePicker, "base")).join("")}
             <div class="field full">
-              ${hasNativePicker ? `
-                <ha-entity-picker
-                  label="Snapshot-Sensor (liest Attribute wie strom_heizen, waerme_heizen, aussen_temp …)"
-                  data-entity-field="snapshot_entity"
-                  value="${escapeHtml(pcPrev.snapshot_entity || "")}"
-                  allow-custom-entity
-                ></ha-entity-picker>
-              ` : `
-                <label>Snapshot-Sensor (optional)</label>
-                <input type="text" list="ha-sensor-list" data-entity-input="snapshot_entity" value="${escapeHtml(pcPrev.snapshot_entity || "")}" placeholder="sensor.wp_taz_vortag_snapshot" />
-              `}
+              <div class="hint">Hinweis zu Vorlauf/Rücklauf: Die HA-Langzeitstatistik mittelt Temperaturen über den gesamten Zeitraum (inkl. Stillstandszeiten). Für kompressor-gefilterte VL/RL-Werte kann alternativ der Modus <em>Erweitert</em> genutzt werden.</div>
             </div>
             <div class="field full">
-              <label class="switch-row">
-                <input type="checkbox" data-pcheck="snapshot_waerme_ist_gesamt" ${pcPrev.snapshot_waerme_ist_gesamt !== false ? "checked" : ""} />
-                <div>
-                  <strong>Snapshot-Wärme ist bereits Gesamtwärme</strong>
-                  <div class="hint">Aktiv lassen, wenn der Snapshot-Sensor bereits Umweltertrag + Strom addiert hat (verhindert doppeltes Addieren bei aktivem Umweltertrag-Modus).</div>
-                </div>
-              </label>
-            </div>
-            <div class="field full">
-              <label class="switch-row">
-                <input type="checkbox" data-pcheck="auto_last_period" ${pcPrev.auto_last_period ? "checked" : ""} />
-                <div>
-                  <strong>HA Utility-Meter <code>last_period</code>-Attribut automatisch nutzen</strong>
-                  <div class="hint">Nur aktivieren, wenn deine aktuellen Energie-Sensoren Home Assistant Verbrauchszähler (Utility Meter) mit <code>last_period</code>-Attribut sind.</div>
-                </div>
-              </label>
+              <label>Heizperiode (PAZ) beginnt im Monat</label>
+              <select data-root-num="paz_start_month">
+                ${MONTHS_DE.map((m, idx) => `<option value="${idx + 1}" ${pazStart === (idx + 1) ? "selected" : ""}>${m} (01.${String(idx + 1).padStart(2, "0")}.)</option>`).join("")}
+              </select>
             </div>
           </div>
         ` : `
-          <div class="hint" style="margin-bottom:10px;">
-            Wähle für <strong>${this._sensorTab} (${currSlotLbl})</strong> deine laufenden Home-Assistant-Sensoren aus. Entweder <em>Getrennt (Heizen + WW)</em> oder nur <em>Gesamt</em> belegen.
+          <div class="sub-tabs">
+            ${PERIOD_TYPES.map((p) => {
+              const count = this._countConfigured(cfg.periods?.[p.key]) + this._countConfigured(cfg.periods_previous?.[p.key]);
+              return `<button type="button" class="${this._sensorTab === p.key ? "active" : ""}" data-stab="${p.key}">
+                ${p.key}${count > 0 ? ` (${count})` : ""}
+              </button>`;
+            }).join("")}
+          </div>
+
+          <div class="seg-row" style="margin-bottom:10px;">
+            <button type="button" class="${this._sensorPeriodSlot === "current" ? "active" : ""}" data-pslot="current">
+              ${currSlotLbl} (${this._countConfigured(pcCurr)})
+            </button>
+            <button type="button" class="${this._sensorPeriodSlot === "previous" ? "active" : ""}" data-pslot="previous">
+              ${prevSlotLbl} (${this._countConfigured(pcPrev)})
+            </button>
+          </div>
+
+          ${this._sensorPeriodSlot === "previous" ? `
+            <div class="hint" style="margin-bottom:10px;">
+              Datenquelle für <strong>${prevSlotLbl}</strong>: Wähle einen <strong>Snapshot-Sensor</strong> (z. B. <code>sensor.wp_taz_vortag_snapshot</code>) oder einzelne Vorperioden-Sensoren.
+            </div>
+            <div class="grid" style="margin-bottom:10px;">
+              <div class="group-title">Snapshot-Sensor (empfohlen)</div>
+              <div class="field full">
+                ${hasNativePicker ? `
+                  <ha-entity-picker
+                    label="Snapshot-Sensor (Attribute wie strom_heizen, waerme_heizen, aussen_temp …)"
+                    data-entity-field="snapshot_entity"
+                    data-entity-target="period"
+                    value="${escapeHtml(pcPrev.snapshot_entity || "")}"
+                    allow-custom-entity
+                  ></ha-entity-picker>
+                ` : `
+                  <label>Snapshot-Sensor (optional)</label>
+                  <input type="text" list="ha-sensor-list" data-entity-input="snapshot_entity" data-entity-target="period" value="${escapeHtml(pcPrev.snapshot_entity || "")}" placeholder="sensor.wp_taz_vortag_snapshot" />
+                `}
+              </div>
+              <div class="field full">
+                <label class="switch-row">
+                  <input type="checkbox" data-pcheck="snapshot_waerme_ist_gesamt" ${pcPrev.snapshot_waerme_ist_gesamt !== false ? "checked" : ""} />
+                  <div>
+                    <strong>Snapshot-Wärme ist bereits Gesamtwärme</strong>
+                    <div class="hint">Verhindert doppeltes Addieren bei aktivem Umweltertrag-Modus.</div>
+                  </div>
+                </label>
+              </div>
+              <div class="field full">
+                <label class="switch-row">
+                  <input type="checkbox" data-pcheck="auto_last_period" ${pcPrev.auto_last_period ? "checked" : ""} />
+                  <div>
+                    <strong>HA Utility-Meter <code>last_period</code>-Attribut automatisch nutzen</strong>
+                    <div class="hint">Aktivieren, wenn die laufenden Energie-Sensoren HA-Verbrauchszähler mit <code>last_period</code>-Attribut sind.</div>
+                  </div>
+                </label>
+              </div>
+            </div>
+          ` : `
+            <div class="hint" style="margin-bottom:10px;">
+              Wähle für <strong>${this._sensorTab} (${currSlotLbl})</strong> deine laufenden Home-Assistant-Sensoren aus. Entweder <em>Getrennt (Heizen + WW)</em> oder nur <em>Gesamt</em> belegen.
+            </div>
+          `}
+
+          <div class="grid">
+            <div class="group-title">${this._sensorPeriodSlot === "previous" ? "Optional: Einzelne Vorperioden-Sensoren (überschreiben Snapshot)" : "Getrennt: Heizen & Warmwasser"}</div>
+            ${SENSOR_FIELDS.filter((f) => f.group === "split").map((f) => this._renderEntityField(f, activePc[f.key] || "", hasNativePicker, "period")).join("")}
+            <div class="group-title">Alternativ: Nur Gesamtwerte</div>
+            ${SENSOR_FIELDS.filter((f) => f.group === "total").map((f) => this._renderEntityField(f, activePc[f.key] || "", hasNativePicker, "period")).join("")}
+            <div class="group-title">Optionale Temperaturen, Takte & Zeitraum</div>
+            ${SENSOR_FIELDS.filter((f) => f.group === "opt" || f.group === "meta").map((f) => this._renderEntityField(f, activePc[f.key] || "", hasNativePicker, "period")).join("")}
           </div>
         `}
-
-        <div class="grid">
-          <div class="group-title">${this._sensorPeriodSlot === "previous" ? "Optional: Einzelne Vorperioden-Sensoren (überschreiben Snapshot)" : "Getrennt: Heizen & Warmwasser"}</div>
-          ${SENSOR_FIELDS.filter((f) => f.group === "split").map((f) => this._renderEntityField(f, activePc[f.key] || "", hasNativePicker)).join("")}
-          <div class="group-title">Alternativ: Nur Gesamtwerte</div>
-          ${SENSOR_FIELDS.filter((f) => f.group === "total").map((f) => this._renderEntityField(f, activePc[f.key] || "", hasNativePicker)).join("")}
-          <div class="group-title">Optionale Temperaturen, Takte & Zeitraum</div>
-          ${SENSOR_FIELDS.filter((f) => f.group === "opt" || f.group === "meta").map((f) => this._renderEntityField(f, activePc[f.key] || "", hasNativePicker)).join("")}
-        </div>
       ` : ""}
 
       ${this._editorSection === "optionen" ? `
@@ -3213,7 +3688,7 @@ class WpStatistikCardEditor extends HTMLElement {
           <div class="field full">
             <label>Standard-Zeitraum beim Öffnen</label>
             <select data-root="default_period_mode">
-              <option value="previous" ${cfg.default_period_mode !== "current" ? "selected" : ""}>Vorheriger Zeitraum (z. B. Vormonat / Gestern – ideal für Snapshot-Sensoren)</option>
+              <option value="previous" ${cfg.default_period_mode !== "current" ? "selected" : ""}>Vorheriger Zeitraum (z. B. Vormonat / Gestern – ideal für abgeschlossene Werte)</option>
               <option value="current" ${cfg.default_period_mode === "current" ? "selected" : ""}>Laufender Zeitraum (z. B. aktueller Monat / Heute)</option>
             </select>
           </div>
@@ -3235,15 +3710,17 @@ class WpStatistikCardEditor extends HTMLElement {
               </div>
             </label>
           </div>
-          <div class="field full">
-            <label class="switch-row">
-              <input type="checkbox" data-check="show_unconfigured_tabs" ${cfg.show_unconfigured_tabs ? "checked" : ""} />
-              <div>
-                <strong>Alle 5 Tabs (TAZ/WAZ/MAZ/JAZ/PAZ) immer anzeigen</strong>
-                <div class="hint">Auch wenn für einzelne Zeiträume noch keine Sensoren zugeordnet wurden (z. B. für manuelle PAZ-Eingabe).</div>
-              </div>
-            </label>
-          </div>
+          ${sensorMode === "periods" ? `
+            <div class="field full">
+              <label class="switch-row">
+                <input type="checkbox" data-check="show_unconfigured_tabs" ${cfg.show_unconfigured_tabs ? "checked" : ""} />
+                <div>
+                  <strong>Alle 5 Tabs (TAZ/WAZ/MAZ/JAZ/PAZ) immer anzeigen</strong>
+                  <div class="hint">Auch wenn für einzelne Zeiträume noch keine Sensoren zugeordnet wurden (z. B. für manuelle PAZ-Eingabe).</div>
+                </div>
+              </label>
+            </div>
+          ` : ""}
         </div>
       ` : ""}
     `;
@@ -3251,13 +3728,14 @@ class WpStatistikCardEditor extends HTMLElement {
     this._bindEditorEvents(hasNativePicker);
   }
 
-  _renderEntityField(f, val, hasNativePicker) {
+  _renderEntityField(f, val, hasNativePicker, target) {
     if (hasNativePicker) {
       return `
         <div class="field">
           <ha-entity-picker
             label="${escapeHtml(f.label)}"
             data-entity-field="${f.key}"
+            data-entity-target="${target}"
             value="${escapeHtml(val)}"
             allow-custom-entity
           ></ha-entity-picker>
@@ -3267,7 +3745,7 @@ class WpStatistikCardEditor extends HTMLElement {
     return `
       <div class="field">
         <label>${escapeHtml(f.label)}</label>
-        <input type="text" list="ha-sensor-list" data-entity-input="${f.key}" value="${escapeHtml(val)}" placeholder="sensor.…" />
+        <input type="text" list="ha-sensor-list" data-entity-input="${f.key}" data-entity-target="${target}" value="${escapeHtml(val)}" placeholder="sensor.…" />
       </div>
     `;
   }
@@ -3276,6 +3754,13 @@ class WpStatistikCardEditor extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-sec]").forEach((btn) => {
       btn.addEventListener("click", () => {
         this._editorSection = btn.dataset.sec;
+        this._render();
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-smode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._setRoot("sensor_mode", btn.dataset.smode);
         this._render();
       });
     });
@@ -3318,6 +3803,10 @@ class WpStatistikCardEditor extends HTMLElement {
       }
     });
 
+    this.shadowRoot.querySelectorAll("[data-root-num]").forEach((el) => {
+      el.addEventListener("change", () => this._setRoot(el.dataset.rootNum, Number(el.value) || 5));
+    });
+
     this.shadowRoot.querySelectorAll("[data-check]").forEach((el) => {
       el.addEventListener("change", () => this._setRoot(el.dataset.check, el.checked));
     });
@@ -3351,13 +3840,22 @@ class WpStatistikCardEditor extends HTMLElement {
         picker.hass = this._hass;
         picker.includeDomains = ["sensor", "input_number", "input_text", "counter"];
         picker.addEventListener("value-changed", (e) => {
-          this._setPeriodField(this._sensorPeriodSlot, this._sensorTab, picker.dataset.entityField, e.detail?.value || "");
+          const val = e.detail?.value || "";
+          if (picker.dataset.entityTarget === "base") {
+            this._setBaseSensor(picker.dataset.entityField, val);
+          } else {
+            this._setPeriodField(this._sensorPeriodSlot, this._sensorTab, picker.dataset.entityField, val);
+          }
         });
       });
     } else {
       this.shadowRoot.querySelectorAll("[data-entity-input]").forEach((inp) => {
         inp.addEventListener("change", () => {
-          this._setPeriodField(this._sensorPeriodSlot, this._sensorTab, inp.dataset.entityInput, inp.value);
+          if (inp.dataset.entityTarget === "base") {
+            this._setBaseSensor(inp.dataset.entityInput, inp.value);
+          } else {
+            this._setPeriodField(this._sensorPeriodSlot, this._sensorTab, inp.dataset.entityInput, inp.value);
+          }
         });
       });
     }
