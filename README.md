@@ -1,6 +1,6 @@
 # WP-Statistik Community Card
 
-[![Version v1.4.1](https://img.shields.io/badge/version-v1.4.1-2563eb.svg)](https://github.com/Allgaeuer-Bua/wp-statistik-card/releases/latest)
+[![Version v1.4.1](https://img.shields.io/badge/version-v1.4.2-2563eb.svg)](https://github.com/Allgaeuer-Bua/wp-statistik-card/releases/latest)
 [![Validate](https://github.com/Allgaeuer-Bua/wp-statistik-card/actions/workflows/validate.yaml/badge.svg)](https://github.com/Allgaeuer-Bua/wp-statistik-card/actions/workflows/validate.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -12,7 +12,7 @@ Unterstützt werden **TAZ** (Tag), **WAZ** (Woche/KW), **MAZ** (Monat), **JAZ** 
 
 Das integrierte Archiv macht aus einzelnen Messwerten einen Anlagenvergleich: eigene Einträge und Community-Daten lassen sich nach Zeitraum und Wärmepumpen-Merkmalen filtern. Dazu kommen Kennzahlen, ein interaktiver Data Explorer und eine anonymisierte DACH-PLZ-Karte.
 
-![Vorschau des WP-Statistik Community-Archivs v1.4](images/community-archive-v1.4.1.webp)
+![Vorschau des WP-Statistik Community-Archivs – Webtool v1.4](images/community-archive-v1.4.1.webp)
 
 *Vorschau des verbundenen Web-Archivs v1.4. Die Home-Assistant-Karte nutzt dieselben Community-Daten und stellt die wesentlichen Vergleichs- und Filterfunktionen direkt im Dashboard bereit.*
 
@@ -118,6 +118,11 @@ periods:
 - **Fehler melden und Ideen einreichen:** https://github.com/Allgaeuer-Bua/wp-statistik-card/issues
 
 ## Versionshinweise
+
+### v1.4.2
+- Marketplace-/README-Aktualisierung mit neuer Vorschau des Community-Archivs (Webtool v1.4).
+- Versions- und Repository-Metadaten an den veröffentlichten Dokumentationsstand angepasst.
+- Keine Änderungen an Berechnung, Erfassung oder Darstellung der HA-Karte gegenüber v1.4.1.
 
 ### v1.4.1
 - Community-Archiv an das Webtool v1.4 angeglichen.
