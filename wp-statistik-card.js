@@ -726,6 +726,12 @@ class WpStatistikCard extends HTMLElement {
     this._archiveWpTypeFilter = "";
     this._archiveExternalOnly = false;
     this._archiveNoZuh = false;
+    this._archiveDistributionFilter = "ALL";
+    this._archiveMessFilter = "ALL";
+    this._archiveForumFilter = "ALL";
+    this._archiveSearch = "";
+    this._archiveTazFrom = "";
+    this._archiveTazTo = "";
     this._archiveExplorerX = "aussenTemp";
     this._archiveExplorerColor = "az";
     this._archiveExplorerTrend = true;
@@ -1672,6 +1678,9 @@ class WpStatistikCard extends HTMLElement {
       zeitraum: String(row.zeitraum || "").trim(),
       nickname: String(row.nickname || "").trim(),
       wohngegend: String(row.wohngegend || "").trim(),
+      forum: String(row.forum || "").trim(),
+      forumList: String(row.forum || "").split(/[,;+|]/).map((value) => value.trim()).filter(Boolean),
+      gebaeude: String(row.gebaeude || "").trim(),
       plzKey: (parseDachPlzFromRegion(row.wohngegend) || {}).key || "",
       plzLabel: (parseDachPlzFromRegion(row.wohngegend) || {}).label || "",
       zuheizung: String(row.zuheizung || "Keine").trim(),
@@ -1684,7 +1693,13 @@ class WpStatistikCard extends HTMLElement {
       wwAnteil,
       kaeltemittel: String(row.kaeltemittel || "").trim(),
       verteilung: String(row.verteilung || "").trim(),
-      messmethode: String(row.messmethode || "").trim(),
+      messmethode: (() => {
+        const value = String(row.messmethode || "").trim().toLowerCase();
+        if (value.includes("extern") || value.includes("wmz")) return "extern";
+        if (value.includes("mix")) return "mix";
+        if (value.includes("intern") || value.includes("app")) return "intern";
+        return value;
+      })(),
       stromGesamt: stromGes,
       waermeGesamt: waermeGes,
       azGesamt: azGes,
@@ -1789,15 +1804,34 @@ class WpStatistikCard extends HTMLElement {
     const periods = this._getArchiveAvailablePeriods(typed);
     const validSet = new Set(periods.map((p) => p[0]));
     const activeSel = this._archiveSelectedPeriods.filter((p) => validSet.has(p));
-    const periodRows = activeSel.length > 0
-      ? typed.filter((e) => activeSel.includes(e.zeitraum))
-      : typed;
+    const useTazRange = this._archiveType === "TAZ" && (this._archiveTazFrom || this._archiveTazTo);
 
-    const quickFiltered = periodRows.filter((e) => {
-      if (this._archiveExternalOnly) {
-        const method = String(e.messmethode || "").toLowerCase();
-        if (!method.includes("extern") && !method.includes("wmz")) return false;
+    const periodRows = useTazRange
+      ? typed.filter((e) => {
+          const key = String(e.zeitraum || "");
+          return (!this._archiveTazFrom || key >= this._archiveTazFrom) &&
+            (!this._archiveTazTo || key <= this._archiveTazTo);
+        })
+      : (activeSel.length > 0
+          ? typed.filter((e) => activeSel.includes(e.zeitraum))
+          : typed);
+
+    const baseFiltered = periodRows.filter((e) => {
+      if (this._archiveDistributionFilter !== "ALL" && e.verteilung !== this._archiveDistributionFilter) return false;
+      if (this._archiveMessFilter !== "ALL" && e.messmethode !== this._archiveMessFilter) return false;
+      if (this._archiveForumFilter !== "ALL" &&
+          !e.forumList.some((forum) => forum.toLowerCase() === this._archiveForumFilter.toLowerCase())) return false;
+
+      const query = this._archiveSearch.trim().toLowerCase();
+      if (query) {
+        const haystack = [
+          e.nickname, e.wohngegend, e.forum, e.wpModell, e.wpTyp,
+          e.kaeltemittel, e.zeitraum, e.gebaeude, e.kommentar,
+        ].join(" ").toLowerCase();
+        if (!haystack.includes(query)) return false;
       }
+
+      if (this._archiveExternalOnly && e.messmethode !== "extern") return false;
       if (this._archiveNoZuh) {
         const z = String(e.zuheizung || "Keine").trim().toLowerCase();
         if (z && !["keine", "none", "nein", "0"].includes(z)) return false;
@@ -1807,16 +1841,16 @@ class WpStatistikCard extends HTMLElement {
     });
 
     const compareRows = this._archivePlzFilter
-      ? quickFiltered.filter((e) => e.plzKey === this._archivePlzFilter)
-      : quickFiltered;
+      ? baseFiltered.filter((e) => e.plzKey === this._archivePlzFilter)
+      : baseFiltered;
     const mapEntries = this._archiveWpTypeFilter
-      ? quickFiltered.filter((e) => e.wpTyp === this._archiveWpTypeFilter)
-      : quickFiltered;
+      ? baseFiltered.filter((e) => e.wpTyp === this._archiveWpTypeFilter)
+      : baseFiltered;
     const filtered = this._archivePlzFilter
       ? mapEntries.filter((e) => e.plzKey === this._archivePlzFilter)
       : mapEntries;
 
-    return { typed, periods, activeSel, filtered, mapEntries, compareRows };
+    return { typed, periods, activeSel, filtered, mapEntries, compareRows, useTazRange };
   }
 
   async _handleDeleteEntry(entry) {
@@ -2667,6 +2701,31 @@ class WpStatistikCard extends HTMLElement {
         .arch-compare-label { font-size:10px; font-weight:800; color:${t.textMuted}; }
         .arch-wptyp { display:inline-flex; align-items:center; gap:5px; padding:4px 7px; border:1px solid ${t.borderStrong}; border-radius:8px; color:${t.text}; background:${t.btnSecBg}; font:inherit; font-size:10px; cursor:pointer; }
         .arch-wptyp.active { border-color:var(--primary-color,#2563eb); background:${t.selBg}; }
+        .arch-filter-grid {
+          display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr));
+          gap:6px; margin:7px 0 6px;
+        }
+        .arch-filter-field {
+          min-width:0; display:flex; flex-direction:column; gap:3px;
+          color:${t.textMuted}; font-size:9.5px; font-weight:800;
+        }
+        .arch-filter-field select, .arch-filter-field input {
+          min-width:0; width:100%; box-sizing:border-box; padding:6px 7px;
+          border:1px solid ${t.borderStrong}; border-radius:7px;
+          color:${t.text}; background:${t.inputBg}; font:inherit; font-size:10px;
+        }
+        .arch-date-range {
+          display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+          padding:6px 7px; margin:0 0 7px; border-radius:8px;
+          background:${t.surface}; border:1px dashed ${t.borderStrong};
+          color:${t.textMuted}; font-size:10px;
+        }
+        .arch-date-range > span { font-weight:800; margin-right:4px; }
+        .arch-date-range label { display:inline-flex; align-items:center; gap:4px; }
+        .arch-date-range input {
+          width:auto; max-width:142px; padding:4px 5px; border:1px solid ${t.borderStrong};
+          border-radius:6px; color:${t.text}; background:${t.inputBg}; font:inherit; font-size:10px;
+        }
         .arch-quick-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:6px 0 9px; }
         .arch-filter-reset { margin-left:auto; font-size:10px; padding:4px 7px; }
         .arch-viz-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin:6px 0 10px; }
@@ -3140,7 +3199,7 @@ class WpStatistikCard extends HTMLElement {
     }
 
     const myCount = this._archiveEntries.filter((e) => this._isOwnEntry(e)).length;
-    const { periods, activeSel, filtered, mapEntries, compareRows } = this._getFilteredArchive();
+    const { periods, activeSel, filtered, mapEntries, compareRows, useTazRange } = this._getFilteredArchive();
     const selEntry = filtered.find((e) => e.id === this._selectedEntryId) || null;
     const typeOptions = ["MAZ", "WAZ", "TAZ", "JAZ", "PAZ", "ALL"];
 
@@ -3257,6 +3316,44 @@ class WpStatistikCard extends HTMLElement {
       ` : ""}
 
       ${this._renderArchiveStats(filtered, compareRows, isDarkTheme)}
+
+      <div class="arch-filter-grid">
+        <label class="arch-filter-field">WP-Typ
+          <select data-arch-filter="wpTyp">
+            <option value="ALL"${this._archiveWpTypeFilter === "ALL" || !this._archiveWpTypeFilter ? " selected" : ""}>Alle WP-Typen</option>
+            ${WP_TYPEN.map((type) => \`<option value="${type}"${this._archiveWpTypeFilter === type ? " selected" : ""}>${type}</option>\`).join("")}
+          </select>
+        </label>
+        <label class="arch-filter-field">Verteilung
+          <select data-arch-filter="verteilung">
+            <option value="ALL"${this._archiveDistributionFilter === "ALL" ? " selected" : ""}>Alle Verteilungen</option>
+            ${VERTEILUNGEN.map((value) => \`<option value="${escapeHtml(value)}"${this._archiveDistributionFilter === value ? " selected" : ""}>${escapeHtml(value)}</option>\`).join("")}
+          </select>
+        </label>
+        <label class="arch-filter-field">Messmethode
+          <select data-arch-filter="messmethode">
+            <option value="ALL"${this._archiveMessFilter === "ALL" ? " selected" : ""}>Alle Messmethoden</option>
+            ${MESSMETHODEN.map((method) => \`<option value="${method.value}"${this._archiveMessFilter === method.value ? " selected" : ""}>${escapeHtml(method.label)}</option>\`).join("")}
+          </select>
+        </label>
+        <label class="arch-filter-field">Forum
+          <select data-arch-filter="forum">
+            <option value="ALL"${this._archiveForumFilter === "ALL" ? " selected" : ""}>Alle Foren</option>
+            ${[...new Set(this._archiveEntries.flatMap((e) => e.forumList))].sort((a, b) => a.localeCompare(b, "de")).map((forum) => \`<option value="${escapeHtml(forum)}"${this._archiveForumFilter === forum ? " selected" : ""}>${escapeHtml(forum)}</option>\`).join("")}
+          </select>
+        </label>
+        <label class="arch-filter-field arch-search-field">Suche
+          <input type="search" id="arch-search" value="${escapeHtml(this._archiveSearch)}" placeholder="Nickname, Modell, Region …" />
+        </label>
+      </div>
+      ${this._archiveType === "TAZ" ? \`
+        <div class="arch-date-range">
+          <span>TAZ-Zeitraum eingrenzen</span>
+          <label>Von <input type="date" id="arch-taz-from" value="${escapeHtml(this._archiveTazFrom)}" /></label>
+          <label>Bis <input type="date" id="arch-taz-to" value="${escapeHtml(this._archiveTazTo)}" /></label>
+          ${(this._archiveTazFrom || this._archiveTazTo) ? \`<button type="button" class="btn-secondary" data-arch-clear-taz>Bereich löschen</button>\` : ""}
+        </div>
+      \` : ""}
 
       <div class="arch-quick-row">
         <button type="button" class="p-chip ${this._archiveExternalOnly ? "active" : ""}" data-arch-quick="extern">🔬 Nur externer WMZ</button>
@@ -3530,6 +3627,8 @@ class WpStatistikCard extends HTMLElement {
       this.shadowRoot.querySelectorAll("[data-arch-type]").forEach((btn) => {
         btn.addEventListener("click", () => {
           this._archiveType = btn.dataset.archType;
+          this._archiveTazFrom = "";
+          this._archiveTazTo = "";
           this._selectedEntryId = null;
           if (this._archiveScope === "community" && this._archiveType !== "ALL") {
             const typed = this._getArchiveScopedAndTyped();
@@ -3592,6 +3691,46 @@ class WpStatistikCard extends HTMLElement {
         });
       });
 
+      this.shadowRoot.querySelectorAll("[data-arch-filter]").forEach((select) => {
+        select.addEventListener("change", () => {
+          const key = select.dataset.archFilter;
+          if (key === "wpTyp") this._archiveWpTypeFilter = select.value === "ALL" ? "" : select.value;
+          else if (key === "verteilung") this._archiveDistributionFilter = select.value;
+          else if (key === "messmethode") this._archiveMessFilter = select.value;
+          else if (key === "forum") this._archiveForumFilter = select.value;
+          this._selectedEntryId = null;
+          this._render();
+        });
+      });
+      const archiveSearch = this.shadowRoot.getElementById("arch-search");
+      if (archiveSearch) {
+        archiveSearch.addEventListener("input", () => { this._archiveSearch = archiveSearch.value; });
+        archiveSearch.addEventListener("change", () => {
+          this._archiveSearch = archiveSearch.value;
+          this._selectedEntryId = null;
+          this._render();
+        });
+      }
+      const tazFrom = this.shadowRoot.getElementById("arch-taz-from");
+      const tazTo = this.shadowRoot.getElementById("arch-taz-to");
+      const applyTazRange = () => {
+        this._archiveTazFrom = tazFrom ? tazFrom.value : "";
+        this._archiveTazTo = tazTo ? tazTo.value : "";
+        this._archiveSelectedPeriods = [];
+        this._selectedEntryId = null;
+        this._render();
+      };
+      if (tazFrom) tazFrom.addEventListener("change", applyTazRange);
+      if (tazTo) tazTo.addEventListener("change", applyTazRange);
+      this.shadowRoot.querySelectorAll("[data-arch-clear-taz]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this._archiveTazFrom = "";
+          this._archiveTazTo = "";
+          this._selectedEntryId = null;
+          this._render();
+        });
+      });
+
       const explorerX = this.shadowRoot.getElementById("arch-explorer-x");
       if (explorerX) explorerX.addEventListener("change", () => {
         this._archiveExplorerX = explorerX.value;
@@ -3626,6 +3765,12 @@ class WpStatistikCard extends HTMLElement {
             this._archiveNoZuh = false;
             this._archivePlzFilter = "";
             this._archiveWpTypeFilter = "";
+            this._archiveDistributionFilter = "ALL";
+            this._archiveMessFilter = "ALL";
+            this._archiveForumFilter = "ALL";
+            this._archiveSearch = "";
+            this._archiveTazFrom = "";
+            this._archiveTazTo = "";
           }
           this._selectedEntryId = null;
           this._render();
