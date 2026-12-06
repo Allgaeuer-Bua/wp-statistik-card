@@ -18,7 +18,7 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.4.1";
+const WP_CARD_VERSION = "1.4.2";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const DEFAULT_MODELS_URL = "https://allgaeuer-bua.github.io/wp-statistik/wp-models.json";
