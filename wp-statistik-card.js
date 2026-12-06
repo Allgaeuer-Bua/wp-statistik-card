@@ -1,9 +1,13 @@
 /**
- * WP-Statistik Community Card for Home Assistant (v1.1.0)
+ * WP-Statistik Community Card for Home Assistant (v1.1.1)
  * Passend zu WP-Statistik & Community-Archiv (https://allgaeuer-bua.github.io/wp-statistik/)
  *
  * Features:
  * - TAZ / WAZ / MAZ / JAZ / PAZ direkt aus Home Assistant Sensoren prüfen & senden
+ * - Echter Umschalter für vorherigen Zeitraum (Gestern / Vorwoche / Vormonat / Vorjahr):
+ *   1. Optionaler Snapshot-Sensor (z. B. sensor.wp_taz_vortag_snapshot mit Attributen)
+ *   2. Automatische Abfrage der HA-Recorder-Historie (Stand 23:59:55 am Ende des Vorzeitraums)
+ *   3. Automatischer Fallback auf Utility-Meter-Attribut "last_period"
  * - Wahlweise umschaltbar (Tabs) oder dauerhaft nebeneinander (Erfassen + Archiv)
  * - Einstellbare Kartenbreite 1–4 (12 / 24 / 36 / 48 HA-Grid-Spalten) + Container-Responsive
  * - Optionaler Umweltertrag-Modus (+ Strom automatisch addieren)
@@ -13,10 +17,11 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.1.0";
+const WP_CARD_VERSION = "1.1.1";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const ARCHIVE_CACHE_TTL_MS = 10 * 60 * 1000;
+const HISTORY_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const PERIOD_TYPES = [
   { key: "TAZ", label: "TAZ", full: "Tagesarbeitszahl" },
@@ -83,10 +88,12 @@ const SENSOR_FIELDS = [
   { key: "takte", label: "Kompressorstarts / Takte", group: "opt" },
   { key: "abtauungen", label: "Abtauzyklen", group: "opt" },
   { key: "zeitraum_entity", label: "Zeitraum-Sensor (optional)", group: "meta" },
+  { key: "previous_snapshot_entity", label: "Vorperioden-Snapshot-Sensor (optional)", group: "snapshot" },
 ];
 
-// Gemeinsamer Archiv-Cache pro API-URL (schont Apps Script bei mehreren Karten)
+// Gemeinsame Caches (schonen Apps Script & HA Recorder)
 const _sharedArchiveCache = new Map();
+const _sharedHistoryCache = new Map();
 
 // ---- Hilfsfunktionen ----
 
@@ -147,6 +154,14 @@ function getEffectiveCardWidth(cfg) {
     return Math.max(1, Math.min(4, Math.round(gridCols / 12)));
   }
   return cfg?.layout_mode === "side_by_side" ? 2 : 1;
+}
+
+function getAutoHistoryEnabled(cfg) {
+  if (cfg && cfg.auto_history_previous !== undefined && cfg.auto_history_previous !== null) {
+    return Boolean(cfg.auto_history_previous);
+  }
+  // Standardmäßig aktiv, wenn die Sensoren laufende Zähler sind (default_period_mode === "current")
+  return cfg?.default_period_mode === "current";
 }
 
 function getAzStyle(az) {
@@ -211,6 +226,29 @@ function computeDefaultPeriod(typ, mode = "previous") {
     return `${startY}-05-01 bis ${startY + 1}-04-30`;
   }
   return "";
+}
+
+function getPreviousPeriodEndDate(typ) {
+  const now = new Date();
+  if (typ === "TAZ") {
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 55);
+  }
+  if (typ === "WAZ") {
+    const dow = now.getDay() || 7; // Mo=1 .. So=7
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow, 23, 59, 55);
+  }
+  if (typ === "MAZ") {
+    // Tag 0 des aktuellen Monats = letzter Tag des Vormonats
+    return new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 55);
+  }
+  if (typ === "JAZ") {
+    return new Date(now.getFullYear() - 1, 11, 31, 23, 59, 55);
+  }
+  if (typ === "PAZ") {
+    const y = now.getMonth() >= 4 ? now.getFullYear() : now.getFullYear() - 1;
+    return new Date(y, 3, 30, 23, 59, 55); // 30.04. der Vorperiode
+  }
+  return null;
 }
 
 function formatPeriodDisplay(typ, zeitraum, shortForm = false) {
@@ -336,13 +374,18 @@ class WpStatistikCard extends HTMLElement {
     this._sending = false;
     this._feedback = null;
 
+    // Historien-State für Vorzeitraum (Gestern / Vorwoche / Vormonat / Vorjahr)
+    this._historyLoadingKey = null;
+    this._historyError = null;
+    this._historyValues = {}; // key -> { ts, endLabel, values: { entityId: { ok, value, raw, source } } }
+
     // Archiv-State
     this._archiveEntries = [];
     this._archiveLoaded = false;
     this._archiveLoading = false;
     this._archiveError = null;
-    this._archiveScope = "community"; // "mine" | "community"
-    this._archiveType = "MAZ"; // "ALL" | "TAZ" | "WAZ" | "MAZ" | "JAZ" | "PAZ"
+    this._archiveScope = "community";
+    this._archiveType = "MAZ";
     this._archiveSelectedPeriods = [];
     this._archiveInitDone = false;
     this._selectedEntryId = null;
@@ -365,7 +408,8 @@ class WpStatistikCard extends HTMLElement {
       layout_mode: "tabs",
       card_width: 1,
       default_type: "MAZ",
-      default_period_mode: "previous",
+      default_period_mode: "current",
+      auto_history_previous: true,
       umweltertrag_modus: false,
       show_unconfigured_tabs: false,
       show_archive_tab: true,
@@ -398,10 +442,11 @@ class WpStatistikCard extends HTMLElement {
       title: "WP-Statistik Community",
       api_url: DEFAULT_API_URL,
       tool_url: DEFAULT_TOOL_URL,
-      layout_mode: "tabs", // "tabs" | "side_by_side"
-      card_width: null,    // 1 | 2 | 3 | 4 (null = automatisch / grid_options)
+      layout_mode: "tabs",
+      card_width: null,
       default_type: "MAZ",
       default_period_mode: "previous",
+      auto_history_previous: undefined,
       umweltertrag_modus: false,
       show_unconfigured_tabs: false,
       show_archive_tab: true,
@@ -425,9 +470,9 @@ class WpStatistikCard extends HTMLElement {
 
     if (this._isSideBySide() && !this._archiveLoaded && !this._archiveLoading) {
       this._loadArchive(false);
-    } else {
-      this._render();
     }
+    this._maybeLoadPreviousHistory();
+    this._render();
   }
 
   set hass(hass) {
@@ -438,6 +483,7 @@ class WpStatistikCard extends HTMLElement {
       if (!this._rendered) this._render();
       return;
     }
+    this._maybeLoadPreviousHistory();
     const sig = this._computeSensorSignature();
     if (sig !== this._lastStateSignature || !this._rendered) {
       this._lastStateSignature = sig;
@@ -454,7 +500,7 @@ class WpStatistikCard extends HTMLElement {
   }
 
   getCardSize() {
-    return this._isSideBySide() ? 7 : 7;
+    return 7;
   }
 
   getGridOptions() {
@@ -467,12 +513,160 @@ class WpStatistikCard extends HTMLElement {
     };
   }
 
-  // ---- Erfassen-Logik ----
+  // ---- Vorperioden-Historie (HA Recorder + last_period) ----
 
   _getPeriodConfig(typ) {
     const periods = this._config?.periods || {};
     return periods[typ] || periods[typ.toLowerCase()] || {};
   }
+
+  _hasSnapshotForActive() {
+    const pc = this._getPeriodConfig(this._activeType);
+    return Boolean(pc.previous_snapshot_entity && String(pc.previous_snapshot_entity).trim());
+  }
+
+  _shouldUseHistoryForPrevious() {
+    if (this._periodMode !== "previous") return false;
+    if (this._hasSnapshotForActive()) return false;
+    return getAutoHistoryEnabled(this._config);
+  }
+
+  _getHistoryCacheKey(typ) {
+    const pc = this._getPeriodConfig(typ);
+    const endDt = getPreviousPeriodEndDate(typ);
+    const dateKey = endDt
+      ? `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, "0")}-${String(endDt.getDate()).padStart(2, "0")}`
+      : "none";
+    const ents = SENSOR_FIELDS
+      .filter((f) => f.group !== "snapshot" && pc[f.key])
+      .map((f) => String(pc[f.key]).trim())
+      .sort()
+      .join(",");
+    return `${typ}|${dateKey}|${ents}`;
+  }
+
+  _getLoadedHistoryEntry() {
+    const key = this._getHistoryCacheKey(this._activeType);
+    const entry = this._historyValues[key] || _sharedHistoryCache.get(key);
+    if (entry && (Date.now() - entry.ts < HISTORY_CACHE_TTL_MS)) {
+      this._historyValues[key] = entry;
+      return entry;
+    }
+    return null;
+  }
+
+  _maybeLoadPreviousHistory(force = false) {
+    if (!this._hass || !this._config) return;
+    if (!this._shouldUseHistoryForPrevious()) return;
+
+    const typ = this._activeType;
+    const pc = this._getPeriodConfig(typ);
+    const entityIds = [...new Set(
+      SENSOR_FIELDS
+        .filter((f) => f.group !== "snapshot" && pc[f.key] && String(pc[f.key]).trim())
+        .map((f) => String(pc[f.key]).trim())
+    )];
+    if (entityIds.length === 0) return;
+
+    const key = this._getHistoryCacheKey(typ);
+    if (!force) {
+      const existing = this._getLoadedHistoryEntry();
+      if (existing) return;
+    }
+    if (this._historyLoadingKey === key) return;
+
+    this._loadPreviousHistory(typ, entityIds, key);
+  }
+
+  async _loadPreviousHistory(typ, entityIds, key) {
+    const endDt = getPreviousPeriodEndDate(typ);
+    if (!endDt) return;
+    const startDt = new Date(endDt.getTime() - 10 * 60 * 1000); // 23:49:55 – 23:59:55
+    const endLabel = `${String(endDt.getDate()).padStart(2, "0")}.${String(endDt.getMonth() + 1).padStart(2, "0")}. 23:59`;
+
+    this._historyLoadingKey = key;
+    this._historyError = null;
+    this._render();
+
+    const values = {};
+    let wsFailed = false;
+
+    try {
+      const rawHist = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: startDt.toISOString(),
+        end_time: endDt.toISOString(),
+        entity_ids: entityIds,
+        include_start_time_state: true,
+        significant_changes_only: false,
+        minimal_response: true,
+        no_attributes: true,
+      });
+
+      for (const ent of entityIds) {
+        const arr = rawHist && Array.isArray(rawHist[ent]) ? rawHist[ent] : [];
+        let foundRaw = null;
+        let foundNum = null;
+        let foundText = null;
+
+        for (let i = arr.length - 1; i >= 0; i--) {
+          const sVal = arr[i]?.s !== undefined ? arr[i].s : arr[i]?.state;
+          if (sVal === undefined || sVal === null) continue;
+          if (foundRaw === null) foundRaw = String(sVal);
+          const p = parseHaNumber(sVal);
+          if (p.ok) {
+            foundNum = p.value;
+            foundText = String(sVal).trim();
+            break;
+          }
+          const sClean = String(sVal).trim();
+          if (foundText === null && sClean && !["unavailable", "unknown", "none"].includes(sClean.toLowerCase())) {
+            foundText = sClean;
+          }
+        }
+
+        if (foundNum !== null) {
+          values[ent] = { ok: true, value: foundNum, textValue: foundText, source: "history" };
+        } else {
+          // Fallback: Utility-Meter-Attribut "last_period"
+          const lp = this._hass?.states?.[ent]?.attributes?.last_period;
+          const lpParsed = parseHaNumber(lp);
+          if (lpParsed.ok) {
+            values[ent] = { ok: true, value: lpParsed.value, textValue: String(lp).trim(), source: "last_period" };
+          } else if (foundText !== null) {
+            values[ent] = { ok: false, value: null, textValue: foundText, source: "history", raw: foundRaw };
+          } else {
+            values[ent] = { ok: false, value: null, textValue: null, source: "history_missing", raw: foundRaw || "keine Historie" };
+          }
+        }
+      }
+    } catch (err) {
+      wsFailed = true;
+      this._historyError = `Historien-Abfrage fehlgeschlagen: ${err?.message || err}`;
+      // Trotzdem Utility-Meter last_period versuchen
+      for (const ent of entityIds) {
+        const lp = this._hass?.states?.[ent]?.attributes?.last_period;
+        const lpParsed = parseHaNumber(lp);
+        if (lpParsed.ok) {
+          values[ent] = { ok: true, value: lpParsed.value, textValue: String(lp).trim(), source: "last_period" };
+        } else {
+          values[ent] = { ok: false, value: null, textValue: null, source: "history_missing", raw: "Abfragefehler" };
+        }
+      }
+    } finally {
+      const entry = { ts: Date.now(), endLabel, values, wsFailed };
+      this._historyValues[key] = entry;
+      if (!wsFailed) {
+        _sharedHistoryCache.set(key, entry);
+      }
+      if (this._historyLoadingKey === key) {
+        this._historyLoadingKey = null;
+      }
+      this._render();
+    }
+  }
+
+  // ---- Erfassen-Logik ----
 
   _hasAnySensor(typ) {
     const pc = this._getPeriodConfig(typ);
@@ -495,7 +689,11 @@ class WpStatistikCard extends HTMLElement {
       const ent = pc[f.key];
       if (ent) {
         const st = this._hass.states[ent];
-        parts.push(`${ent}=${st ? st.state : "MISSING"}`);
+        if (f.group === "snapshot") {
+          parts.push(`${ent}=${st ? st.state + ":" + (st.attributes?.zeitraum || "") + ":" + (st.attributes?.erfasst_am || "") : "MISSING"}`);
+        } else {
+          parts.push(`${ent}=${st ? st.state : "MISSING"}`);
+        }
       }
     }
     return parts.join("|");
@@ -508,6 +706,37 @@ class WpStatistikCard extends HTMLElement {
     return this._overrides[this._activeType];
   }
 
+  _readSnapshotAttr(snapshotEntityId, fieldKey, isText = false) {
+    const st = this._hass?.states?.[snapshotEntityId];
+    if (!st) {
+      return { value: null, source: "snapshot", invalid: true, entity: snapshotEntityId, raw: "Snapshot nicht gefunden" };
+    }
+    const attrs = st.attributes || {};
+    const aliases = {
+      strom_gesamt: ["strom_gesamt", "strom_ges"],
+      waerme_gesamt: ["waerme_gesamt", "waerme_ges"],
+      zeitraum_entity: ["zeitraum"],
+    };
+    const keysToTry = aliases[fieldKey] || [fieldKey];
+    let raw = undefined;
+    for (const k of keysToTry) {
+      if (attrs[k] !== undefined && attrs[k] !== null && String(attrs[k]).trim() !== "") {
+        raw = attrs[k];
+        break;
+      }
+    }
+    if (raw === undefined) {
+      return { value: null, source: "none", invalid: false, entity: snapshotEntityId };
+    }
+    if (isText) {
+      const s = String(raw).trim();
+      const inv = ["unavailable", "unknown", "none", ""].includes(s.toLowerCase());
+      return { value: inv ? null : s, source: "snapshot", invalid: inv, entity: snapshotEntityId, raw };
+    }
+    const parsed = parseHaNumber(raw);
+    return { value: parsed.value, source: "snapshot", invalid: parsed.invalid, entity: snapshotEntityId, raw };
+  }
+
   _readMetric(fieldKey, isText = false) {
     const ov = this._getOverrides();
     if (Object.prototype.hasOwnProperty.call(ov, fieldKey)) {
@@ -518,21 +747,55 @@ class WpStatistikCard extends HTMLElement {
     }
 
     const pc = this._getPeriodConfig(this._activeType);
+
+    // 1. Wenn Vorzeitraum & Snapshot-Sensor konfiguriert -> direkt aus Snapshot-Attributen lesen
+    if (this._periodMode === "previous" && pc.previous_snapshot_entity && String(pc.previous_snapshot_entity).trim()) {
+      return this._readSnapshotAttr(String(pc.previous_snapshot_entity).trim(), fieldKey, isText);
+    }
+
     const entityId = pc[fieldKey];
     if (!entityId || !String(entityId).trim()) {
       return { value: null, source: "none", invalid: false, entity: null };
     }
-    const st = this._hass?.states?.[entityId];
+    const entClean = String(entityId).trim();
+
+    // 2. Wenn Vorzeitraum & Auto-Historie aktiv -> aus HA-Recorder-Historie / last_period lesen
+    if (this._shouldUseHistoryForPrevious()) {
+      const histEntry = this._getLoadedHistoryEntry();
+      if (!histEntry) {
+        return { value: null, source: "history_loading", invalid: false, entity: entClean };
+      }
+      const hv = histEntry.values[entClean];
+      if (!hv) {
+        return { value: null, source: "history_missing", invalid: true, entity: entClean, raw: "keine Historie" };
+      }
+      if (isText) {
+        return {
+          value: hv.textValue || null,
+          source: hv.source,
+          invalid: !hv.textValue,
+          entity: entClean,
+          raw: hv.raw,
+        };
+      }
+      if (hv.ok) {
+        return { value: hv.value, source: hv.source, invalid: false, entity: entClean };
+      }
+      return { value: null, source: hv.source, invalid: true, entity: entClean, raw: hv.raw || "keine Historie" };
+    }
+
+    // 3. Standard: aktueller Live-Zustand des Sensors
+    const st = this._hass?.states?.[entClean];
     if (!st) {
-      return { value: null, source: "sensor", invalid: true, entity: entityId, raw: "nicht gefunden" };
+      return { value: null, source: "sensor", invalid: true, entity: entClean, raw: "nicht gefunden" };
     }
     if (isText) {
       const s = String(st.state || "").trim();
       const inv = ["unavailable", "unknown", "none", ""].includes(s.toLowerCase());
-      return { value: inv ? null : s, source: "sensor", invalid: inv, entity: entityId, raw: st.state };
+      return { value: inv ? null : s, source: "sensor", invalid: inv, entity: entClean, raw: st.state };
     }
     const parsed = parseHaNumber(st.state);
-    return { value: parsed.value, source: "sensor", invalid: parsed.invalid, entity: entityId, raw: st.state };
+    return { value: parsed.value, source: "sensor", invalid: parsed.invalid, entity: entClean, raw: st.state };
   }
 
   _collectData() {
@@ -540,8 +803,19 @@ class WpStatistikCard extends HTMLElement {
     const typ = this._activeType;
     const pc = this._getPeriodConfig(typ);
 
-    const hasSplitConfig = Boolean(pc.strom_heizen || pc.waerme_heizen || pc.strom_ww || pc.waerme_ww);
-    const hasTotalConfig = Boolean(pc.strom_gesamt || pc.waerme_gesamt);
+    const usingSnapshot = this._periodMode === "previous" && this._hasSnapshotForActive();
+    const usingHistory = this._shouldUseHistoryForPrevious();
+    const histEntry = usingHistory ? this._getLoadedHistoryEntry() : null;
+    const histKey = usingHistory ? this._getHistoryCacheKey(typ) : null;
+    const isHistoryLoading = Boolean(usingHistory && (this._historyLoadingKey === histKey || (!histEntry && this._hasAnySensor(typ))));
+
+    let hasSplitConfig = Boolean(pc.strom_heizen || pc.waerme_heizen || pc.strom_ww || pc.waerme_ww);
+    let hasTotalConfig = Boolean(pc.strom_gesamt || pc.waerme_gesamt);
+    if (usingSnapshot) {
+      const snapAttrs = this._hass?.states?.[String(pc.previous_snapshot_entity).trim()]?.attributes || {};
+      if (snapAttrs.strom_heizen !== undefined || snapAttrs.waerme_heizen !== undefined) hasSplitConfig = true;
+      else if (snapAttrs.strom_gesamt !== undefined || snapAttrs.strom_ges !== undefined) hasTotalConfig = true;
+    }
     const mode = hasSplitConfig ? "split" : (hasTotalConfig ? "total" : "split");
 
     const zeitraumSensor = this._readMetric("zeitraum_entity", true);
@@ -571,7 +845,8 @@ class WpStatistikCard extends HTMLElement {
     const takte = this._readMetric("takte");
     const abtauungen = this._readMetric("abtauungen");
 
-    const umweltMode = Boolean(cfg.umweltertrag_modus);
+    // Bei einem Snapshot-Sensor (z. B. wp_taz_vortag_snapshot) enthält waerme_heizen bereits Gesamtwärme -> nicht doppelt addieren!
+    const umweltMode = Boolean(cfg.umweltertrag_modus) && !usingSnapshot;
 
     const addUmwelt = (waermeMetric, stromMetric) => {
       if (waermeMetric.value === null) return null;
@@ -635,24 +910,42 @@ class WpStatistikCard extends HTMLElement {
     if (!zeitraum) {
       blockingErrors.push("Zeitraum fehlt.");
     }
-    if (stromGesamt === null || stromGesamt <= 0) {
-      if (blockingErrors.length === 0) blockingErrors.push("Stromverbrauch Gesamt muss > 0 kWh sein.");
-    }
-    if (waermeGesamt === null || waermeGesamt <= 0) {
-      if (blockingErrors.length === 0) blockingErrors.push("Erzeugte Wärme Gesamt muss > 0 kWh sein.");
-    }
-    if (azGesamt !== null && (azGesamt < 0.5 || azGesamt > 12)) {
-      blockingErrors.push(`Unplausible Arbeitszahl (${fmtNum(azGesamt, 2)}) – bitte Strom- und Wärmesensoren prüfen.`);
+    if (!isHistoryLoading) {
+      if (stromGesamt === null || stromGesamt <= 0) {
+        if (blockingErrors.length === 0) blockingErrors.push("Stromverbrauch Gesamt muss > 0 kWh sein.");
+      }
+      if (waermeGesamt === null || waermeGesamt <= 0) {
+        if (blockingErrors.length === 0) blockingErrors.push("Erzeugte Wärme Gesamt muss > 0 kWh sein.");
+      }
+      if (azGesamt !== null && (azGesamt < 0.5 || azGesamt > 12)) {
+        blockingErrors.push(`Unplausible Arbeitszahl (${fmtNum(azGesamt, 2)}) – bitte Strom- und Wärmesensoren prüfen.`);
+      }
     }
 
     const forenArr = Array.isArray(cfg.foren) ? cfg.foren.filter(Boolean) : [];
     const extraForum = String(cfg.forum_freitext || "").trim();
     const allForen = extraForum ? [...forenArr, extraForum] : forenArr;
 
+    // Datenquellen-Badge für den Vorzeitraum
+    let dataSourceBadge = "";
+    if (usingSnapshot) {
+      const erfasst = this._hass?.states?.[String(pc.previous_snapshot_entity).trim()]?.attributes?.erfasst_am;
+      dataSourceBadge = erfasst ? `📸 Snapshot (${erfasst})` : "📸 Snapshot-Sensor";
+    } else if (usingHistory && histEntry) {
+      const usedLastPeriod = [sh, whRaw, sg, wgRaw].some((m) => m.source === "last_period");
+      dataSourceBadge = usedLastPeriod
+        ? `🕘 Historie / last_period (${histEntry.endLabel})`
+        : `🕘 Recorder-Historie (${histEntry.endLabel})`;
+    }
+
     return {
       typ,
       mode,
       umweltMode,
+      usingSnapshot,
+      usingHistory,
+      isHistoryLoading,
+      dataSourceBadge,
       zeitraum,
       zeitraumDisplay: formatPeriodDisplay(typ, zeitraum),
       stromHeizen,
@@ -736,7 +1029,7 @@ class WpStatistikCard extends HTMLElement {
 
   async _handleSend() {
     const d = this._collectData();
-    if (d.blockingErrors.length > 0 || this._sending) return;
+    if (d.blockingErrors.length > 0 || d.isHistoryLoading || this._sending) return;
 
     if (!this._confirmStep) {
       this._confirmStep = true;
@@ -1818,7 +2111,7 @@ class WpStatistikCard extends HTMLElement {
   _renderErfassenBody(d, azStyle, isDarkTheme, isSideBySide) {
     const cfg = this._config;
     const visibleTypes = this._getVisibleTypes();
-    const canSend = d.blockingErrors.length === 0 && !this._sending;
+    const canSend = d.blockingErrors.length === 0 && !d.isHistoryLoading && !this._sending;
 
     const periodToggleLabels = {
       TAZ: ["Gestern", "Heute"],
@@ -1875,6 +2168,16 @@ class WpStatistikCard extends HTMLElement {
         </div>
       </div>
 
+      ${d.isHistoryLoading ? `
+        <div class="alert info">
+          Lade historische Sensorwerte für <strong>${escapeHtml(d.zeitraumDisplay)}</strong> aus dem HA-Recorder …
+        </div>
+      ` : ""}
+
+      ${this._historyError && d.usingHistory ? `
+        <div class="alert warn">${escapeHtml(this._historyError)}</div>
+      ` : ""}
+
       ${!d.hasConfiguredSensors && !d.hasManualOverrides ? `
         <div class="alert info">
           Für <strong>${d.typ}</strong> sind noch keine Sensoren hinterlegt. Öffne den Karten-Editor (Stift-Symbol) oder nutze unten <em>„Werte anpassen“</em>.
@@ -1926,6 +2229,7 @@ class WpStatistikCard extends HTMLElement {
       </div>
 
       <div class="badge-strip">
+        ${d.dataSourceBadge ? `<span class="info-chip">${escapeHtml(d.dataSourceBadge)}</span>` : ""}
         ${d.umweltMode ? `<span class="info-chip accent">Umweltertrag + Strom aktiv</span>` : ""}
         ${cfg.pin ? `<span class="info-chip">🔒 PIN-Schutz aktiv</span>` : `<span class="info-chip">Ohne Schutz-PIN</span>`}
         ${this._zuheizung.length ? `<span class="info-chip">🔥 ${escapeHtml(this._zuheizung.join(", "))}</span>` : ""}
@@ -2210,7 +2514,6 @@ class WpStatistikCard extends HTMLElement {
   }
 
   _bindEvents(d, showErfassen, showArchiv) {
-    // Ansicht wechseln (nur im Tabs-Modus vorhanden)
     this.shadowRoot.querySelectorAll("[data-view]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextView = btn.dataset.view;
@@ -2233,6 +2536,7 @@ class WpStatistikCard extends HTMLElement {
           this._confirmStep = false;
           this._feedback = null;
           this._lastStateSignature = this._computeSensorSignature();
+          this._maybeLoadPreviousHistory();
           this._render();
         });
       });
@@ -2242,6 +2546,8 @@ class WpStatistikCard extends HTMLElement {
           this._periodMode = btn.dataset.pmode;
           if (this._overrides[this._activeType]) delete this._overrides[this._activeType].zeitraum;
           this._confirmStep = false;
+          this._feedback = null;
+          this._maybeLoadPreviousHistory();
           this._render();
         });
       });
@@ -2465,7 +2771,6 @@ class WpStatistikCardEditor extends HTMLElement {
   _setLayoutMode(mode) {
     const nextMode = mode === "side_by_side" ? "side_by_side" : "tabs";
     const updates = { layout_mode: nextMode };
-    // Beim Wechsel auf Nebeneinander sinnvoll direkt mindestens Breite 2 setzen, falls noch 1
     if (nextMode === "side_by_side" && getEffectiveCardWidth(this._config) < 2) {
       updates.card_width = 2;
       updates.grid_options = {
@@ -2509,6 +2814,7 @@ class WpStatistikCardEditor extends HTMLElement {
     const pc = (cfg.periods && cfg.periods[this._sensorTab]) || {};
     const effWidth = getEffectiveCardWidth(cfg);
     const layoutMode = cfg.layout_mode === "side_by_side" ? "side_by_side" : "tabs";
+    const autoHist = getAutoHistoryEnabled(cfg);
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -2733,6 +3039,11 @@ class WpStatistikCardEditor extends HTMLElement {
           ${SENSOR_FIELDS.filter((f) => f.group === "total").map((f) => this._renderEntityField(f, pc[f.key] || "", hasNativePicker)).join("")}
           <div class="group-title">Optionale Temperaturen, Takte & Zeitraum</div>
           ${SENSOR_FIELDS.filter((f) => f.group === "opt" || f.group === "meta").map((f) => this._renderEntityField(f, pc[f.key] || "", hasNativePicker)).join("")}
+          <div class="group-title">Vorheriger Zeitraum (optionaler Snapshot-Sensor)</div>
+          ${SENSOR_FIELDS.filter((f) => f.group === "snapshot").map((f) => this._renderEntityField(f, pc[f.key] || "", hasNativePicker, true)).join("")}
+          <div class="field full">
+            <div class="hint">Falls du einen eingefrorenen Snapshot-Sensor mit Attributen hast (z. B. <code>sensor.wp_taz_vortag_snapshot</code>), wird dieser bei „Gestern / Vormonat“ direkt ausgelesen. Ansonsten liest die Karte automatisch die HA-Historie (Stand 23:59 Uhr).</div>
+          </div>
         </div>
       ` : ""}
 
@@ -2776,9 +3087,18 @@ class WpStatistikCardEditor extends HTMLElement {
           <div class="field full">
             <label>Standard-Zeitraum beim Öffnen</label>
             <select data-root="default_period_mode">
-              <option value="previous" ${cfg.default_period_mode !== "current" ? "selected" : ""}>Vorheriger Zeitraum (z. B. Vormonat / Gestern – ideal für Archiv-Sensoren)</option>
+              <option value="previous" ${cfg.default_period_mode !== "current" ? "selected" : ""}>Vorheriger Zeitraum (z. B. Vormonat / Gestern)</option>
               <option value="current" ${cfg.default_period_mode === "current" ? "selected" : ""}>Laufender Zeitraum (z. B. aktueller Monat / Heute)</option>
             </select>
+          </div>
+          <div class="field full">
+            <label class="switch-row">
+              <input type="checkbox" data-check="auto_history_previous" ${autoHist ? "checked" : ""} />
+              <div>
+                <strong>Bei „Gestern / Vorwoche / Vormonat“ automatisch HA-Historie laden</strong>
+                <div class="hint">Liest beim Umschalten auf den Vorzeitraum den Sensorstand von 23:59 Uhr am letzten Tag der Vorperiode aus dem Recorder (inkl. Utility-Meter-Fallback <code>last_period</code>). Deaktivieren, falls deine Sensoren selbst bereits feste Vorperioden-Werte liefern.</div>
+              </div>
+            </label>
           </div>
           <div class="field full">
             <label class="switch-row">
@@ -2814,10 +3134,11 @@ class WpStatistikCardEditor extends HTMLElement {
     this._bindEditorEvents(hasNativePicker);
   }
 
-  _renderEntityField(f, val, hasNativePicker) {
+  _renderEntityField(f, val, hasNativePicker, fullWidth = false) {
+    const cls = fullWidth ? "field full" : "field";
     if (hasNativePicker) {
       return `
-        <div class="field">
+        <div class="${cls}">
           <ha-entity-picker
             label="${escapeHtml(f.label)}"
             data-entity-field="${f.key}"
@@ -2828,7 +3149,7 @@ class WpStatistikCardEditor extends HTMLElement {
       `;
     }
     return `
-      <div class="field">
+      <div class="${cls}">
         <label>${escapeHtml(f.label)}</label>
         <input type="text" list="ha-sensor-list" data-entity-input="${f.key}" value="${escapeHtml(val)}" placeholder="sensor.…" />
       </div>
