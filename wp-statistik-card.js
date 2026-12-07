@@ -1,12 +1,12 @@
 /**
- * WP-Statistik Community Card for Home Assistant (v1.4.0)
+ * WP-Statistik Community Card for Home Assistant (v1.5.0)
  * Passend zu WP-Statistik & Community-Archiv (https://allgaeuer-bua.github.io/wp-statistik/)
  *
  * Features:
  * - ZWEI SENSOR-MODI:
  *   1) Einfach (Basis-Sensoren / HA-Langzeitstatistik): Nur 4–10 normale Gesamtzähler &
  *      Temperatursensoren einmalig wählen – TAZ/WAZ/MAZ/JAZ/PAZ inkl. Gestern, Vorwoche,
- *      Vormonat, Vorjahr, Min/Max AT & Blättern (◀/▶) werden automatisch rückwirkend berechnet!
+ *      Vormonat, Vorjahr, Min/Max AT & Blättern (◀/▶) sowie GAZ (seit IBN aus Gesamtzählern)!
  *   2) Erweitert (Eigene Zeiträume & Snapshots): Eigene Tages-/Monats- & Snapshot-Sensoren pro Typ.
  * - Wahlweise umschaltbar (Tabs) oder dauerhaft nebeneinander (Erfassen + Archiv)
  * - Einstellbare Kartenbreite 1–4 (12 / 24 / 36 / 48 HA-Grid-Spalten) + Container-Responsive
@@ -18,7 +18,7 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.4.2";
+const WP_CARD_VERSION = "1.5.0";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const DEFAULT_MODELS_URL = "https://allgaeuer-bua.github.io/wp-statistik/wp-models.json";
@@ -27,11 +27,37 @@ const MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const KAELTEMITTEL_LISTE = [
   "", "R290", "R32", "R410A", "R454C", "R454B", "R407C", "R134a", "R744 (CO2)", "Sonstiges",
 ];
+const QUELLEN_LISTE = [
+  "",
+  "Erdsonde (Tiefenbohrung)",
+  "Ringgrabenkollektor",
+  "Flächenkollektor",
+  "Grundwasser / Brunnen",
+  "Eisspeicher / Sonstige Quelle",
+];
 const REFERENZ_BRENNSTOFFE = [
-  { value: "", label: "Kein Vergleich" },
-  { value: "gas", label: "Gas", defaultPreis: "11,0" },
-  { value: "oel", label: "Heizöl", defaultPreis: "10,0" },
-  { value: "pellets", label: "Pellets", defaultPreis: "7,0" },
+  { value: "", label: "Kein Vergleich", units: [{ value: "ct_kwh", label: "ct / kWh", defaultVal: "", factorToCt: 1 }] },
+  {
+    value: "gas", label: "Erdgas", defaultPreis: "11,0",
+    units: [
+      { value: "ct_kwh", label: "ct / kWh", defaultVal: "11,0", factorToCt: 1 },
+      { value: "eur_kwh", label: "€ / kWh", defaultVal: "0,110", factorToCt: 100 },
+    ],
+  },
+  {
+    value: "oel", label: "Heizöl", defaultPreis: "10,0",
+    units: [
+      { value: "ct_kwh", label: "ct / kWh", defaultVal: "10,0", factorToCt: 1 },
+      { value: "eur_l", label: "€ / Liter (10 kWh/l)", defaultVal: "1,00", factorToCt: 10 },
+    ],
+  },
+  {
+    value: "pellets", label: "Pellets", defaultPreis: "7,0",
+    units: [
+      { value: "ct_kwh", label: "ct / kWh", defaultVal: "7,0", factorToCt: 1 },
+      { value: "eur_t", label: "€ / Tonne (4.800 kWh/t)", defaultVal: "336", factorToCt: 100 / 4800 },
+    ],
+  },
 ];
 const FALLBACK_WP_MODELS = [{"id":"vaillant_arotherm_plus_35_81","brand":"Vaillant","model":"aroTHERM plus VWL 35/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.3,"modMinKw":1.6,"modMaxKw":4.3},{"id":"vaillant_arotherm_plus_55_81","brand":"Vaillant","model":"aroTHERM plus VWL 55/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.6,"modMinKw":2.0,"modMaxKw":5.6},{"id":"vaillant_arotherm_plus_75_81","brand":"Vaillant","model":"aroTHERM plus VWL 75/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.9,"modMinKw":2.2,"modMaxKw":7.0},{"id":"vaillant_arotherm_plus_105_81","brand":"Vaillant","model":"aroTHERM plus VWL 105/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.6,"modMinKw":2.8,"modMaxKw":10.6},{"id":"vaillant_arotherm_plus_125_81","brand":"Vaillant","model":"aroTHERM plus VWL 125/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.1,"modMinKw":3.0,"modMaxKw":12.1},{"id":"vaillant_arotherm_plus_35_6","brand":"Vaillant","model":"aroTHERM plus VWL 35/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":3.5,"modMinKw":1.6,"modMaxKw":4.0},{"id":"vaillant_arotherm_plus_55_6","brand":"Vaillant","model":"aroTHERM plus VWL 55/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.4,"modMinKw":2.1,"modMaxKw":5.5},{"id":"vaillant_arotherm_plus_75_6","brand":"Vaillant","model":"aroTHERM plus VWL 75/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.4,"modMaxKw":7.0},{"id":"vaillant_arotherm_plus_105_6","brand":"Vaillant","model":"aroTHERM plus VWL 105/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"vaillant_arotherm_plus_125_6","brand":"Vaillant","model":"aroTHERM plus VWL 125/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.1,"modMinKw":3.3,"modMaxKw":12.1},{"id":"vaillant_arotherm_pro_55_71","brand":"Vaillant","model":"aroTHERM pro VWL 55/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.8,"modMinKw":1.6,"modMaxKw":4.8},{"id":"vaillant_arotherm_pro_75_71","brand":"Vaillant","model":"aroTHERM pro VWL 75/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.4,"modMinKw":1.8,"modMaxKw":6.4},{"id":"vaillant_arotherm_pro_115_71","brand":"Vaillant","model":"aroTHERM pro VWL 115/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":11.1,"modMinKw":2.6,"modMaxKw":11.1},{"id":"vaillant_arotherm_perform_155_81","brand":"Vaillant","model":"aroTHERM perform VWL 155/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":15.5,"modMinKw":4.0,"modMaxKw":15.5},{"id":"vaillant_arotherm_perform_205_81","brand":"Vaillant","model":"aroTHERM perform VWL 205/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":19.1,"modMinKw":4.5,"modMaxKw":20.5},{"id":"vaillant_arotherm_split_plus_35_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 35/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":3.5,"modMinKw":1.5,"modMaxKw":3.6},{"id":"vaillant_arotherm_split_plus_55_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 55/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":4.9,"modMinKw":1.8,"modMaxKw":4.9},{"id":"vaillant_arotherm_split_plus_75_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 75/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":6.4,"modMinKw":2.1,"modMaxKw":6.4},{"id":"vaillant_arotherm_split_35_5","brand":"Vaillant","model":"aroTHERM Split VWL 35/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":3.6,"modMinKw":1.6,"modMaxKw":3.6},{"id":"vaillant_arotherm_split_55_5","brand":"Vaillant","model":"aroTHERM Split VWL 55/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":4.9,"modMinKw":1.9,"modMaxKw":4.9},{"id":"vaillant_arotherm_split_75_5","brand":"Vaillant","model":"aroTHERM Split VWL 75/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":6.7,"modMinKw":2.2,"modMaxKw":6.7},{"id":"vaillant_arotherm_split_105_5","brand":"Vaillant","model":"aroTHERM Split VWL 105/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":10.2,"modMinKw":3.0,"modMaxKw":10.2},{"id":"vaillant_arotherm_split_125_5","brand":"Vaillant","model":"aroTHERM Split VWL 125/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":11.9,"modMinKw":3.2,"modMaxKw":11.9},{"id":"vaillant_geocompact_5","brand":"Vaillant","model":"geoCOMPACT exclusive 5 kW","wpTyp":"SWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.5,"modMaxKw":5.0},{"id":"vaillant_flexotherm_57_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 57/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":5.3,"modMinKw":null,"modMaxKw":null},{"id":"vaillant_flexotherm_87_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 87/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":8.8,"modMinKw":null,"modMaxKw":null},{"id":"vaillant_flexotherm_117_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 117/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":11.2,"modMinKw":null,"modMaxKw":null},{"id":"panasonic_j_5","brand":"Panasonic","model":"Aquarea J-Serie 5 kW (WH-MDC05J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_j_7","brand":"Panasonic","model":"Aquarea J-Serie 7 kW (WH-MDC07J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_j_9","brand":"Panasonic","model":"Aquarea J-Serie 9 kW (WH-MDC09J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_k_5","brand":"Panasonic","model":"Aquarea K-Serie 5 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_k_7","brand":"Panasonic","model":"Aquarea K-Serie 7 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_k_9","brand":"Panasonic","model":"Aquarea K-Serie 9 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_l_5","brand":"Panasonic","model":"Aquarea L-Serie 5 kW (WH-WDG05LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_l_7","brand":"Panasonic","model":"Aquarea L-Serie 7 kW (WH-WDG07LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_l_9","brand":"Panasonic","model":"Aquarea L-Serie 9 kW (WH-WDG09LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_m_9","brand":"Panasonic","model":"Aquarea M-Serie 9 kW (T-CAP)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.8,"modMaxKw":9.0},{"id":"panasonic_m_12","brand":"Panasonic","model":"Aquarea M-Serie 12 kW (T-CAP)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.2,"modMaxKw":12.0},{"id":"lambda_eu08l","brand":"Lambda","model":"EU08L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.5},{"id":"lambda_eu10l","brand":"Lambda","model":"EU10L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.2,"modMaxKw":10.5},{"id":"lambda_eu13l","brand":"Lambda","model":"EU13L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":13.0,"modMinKw":2.9,"modMaxKw":13.5},{"id":"lambda_eu15l","brand":"Lambda","model":"EU15L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":15.0,"modMinKw":3.2,"modMaxKw":15.5},{"id":"lambda_eu20l","brand":"Lambda","model":"EU20L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":20.0,"modMinKw":4.5,"modMaxKw":20.0},{"id":"wolf_cha_07","brand":"Wolf","model":"CHA-07/400V","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":1.6,"modMaxKw":6.8},{"id":"wolf_cha_10","brand":"Wolf","model":"CHA-10/400V","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.2,"modMaxKw":9.8},{"id":"wolf_cha_16_20","brand":"Wolf","model":"CHA-16/20","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":4.0,"modMaxKw":16.6},{"id":"viessmann_250a_a08","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A08)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.1,"modMaxKw":8.0},{"id":"viessmann_250a_a10","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A10)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.6,"modMaxKw":9.7},{"id":"viessmann_250a_a13","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A13)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":13.0,"modMinKw":2.6,"modMaxKw":13.4},{"id":"viessmann_250a_a16","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A16)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.6,"modMaxKw":14.9},{"id":"bosch_5800i_4","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 4 (WLW186i-4)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.0,"modMinKw":1.5,"modMaxKw":4.5},{"id":"bosch_5800i_5","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 5 (WLW186i-5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.7,"modMaxKw":5.5},{"id":"bosch_5800i_7","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 7 (WLW186i-7)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"bosch_5800i_10","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 10 (WLW186i-10)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.8,"modMaxKw":10.0},{"id":"bosch_5800i_12","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 12 (WLW186i-12)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.1,"modMaxKw":12.0},{"id":"daikin_a3_mt_8","brand":"Daikin","model":"Altherma 3 H MT (8 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":8.0,"modMinKw":2.4,"modMaxKw":8.0},{"id":"daikin_a3_mt_10","brand":"Daikin","model":"Altherma 3 H MT (10 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":10.0,"modMinKw":2.7,"modMaxKw":10.0},{"id":"daikin_a3_ht_14","brand":"Daikin","model":"Altherma 3 H HT (14 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":14.0,"modMinKw":3.5,"modMaxKw":14.0},{"id":"daikin_a4_8","brand":"Daikin","model":"Altherma 4 H (8 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0},{"id":"daikin_a4_10","brand":"Daikin","model":"Altherma 4 H (10 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.4,"modMaxKw":10.0},{"id":"daikin_a4_12","brand":"Daikin","model":"Altherma 4 H (12 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.8,"modMaxKw":12.0},{"id":"midea_arctic_4","brand":"Midea","model":"M-Thermal Arctic 4 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.0,"modMinKw":1.6,"modMaxKw":4.3},{"id":"midea_arctic_6","brand":"Midea","model":"M-Thermal Arctic 6 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.0,"modMinKw":1.9,"modMaxKw":6.3},{"id":"midea_arctic_8","brand":"Midea","model":"M-Thermal Arctic 8 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.3,"modMaxKw":8.4},{"id":"midea_arctic_10","brand":"Midea","model":"M-Thermal Arctic 10 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.7,"modMaxKw":10.0},{"id":"midea_arctic_12","brand":"Midea","model":"M-Thermal Arctic 12 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.2,"modMaxKw":12.1},{"id":"midea_arctic_14","brand":"Midea","model":"M-Thermal Arctic 14 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":14.0,"modMinKw":3.6,"modMaxKw":14.5},{"id":"midea_arctic_16","brand":"Midea","model":"M-Thermal Arctic 16 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":4.0,"modMaxKw":16.0},{"id":"midea_nature_8","brand":"Midea","model":"M-Thermal Nature 8 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.2,"modMaxKw":8.5},{"id":"midea_nature_12","brand":"Midea","model":"M-Thermal Nature 12 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"midea_nature_16","brand":"Midea","model":"M-Thermal Nature 16 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.8,"modMaxKw":16.0},{"id":"midea_split_8","brand":"Midea","model":"M-Thermal Split 8 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":8.0,"modMinKw":2.4,"modMaxKw":8.2},{"id":"midea_split_10","brand":"Midea","model":"M-Thermal Split 10 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":10.0,"modMinKw":2.8,"modMaxKw":10.0},{"id":"nibe_s2125_8","brand":"NIBE","model":"S2125-8","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":1.8,"modMaxKw":6.6},{"id":"nibe_s2125_12","brand":"NIBE","model":"S2125-12","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.4,"modMaxKw":9.5},{"id":"nibe_f2120_12","brand":"NIBE","model":"F2120-8 / 12","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":10.0,"modMinKw":2.5,"modMaxKw":10.0},{"id":"nibe_s1155_6","brand":"NIBE","model":"S1155-6 / S1255-6 (Sole)","wpTyp":"SWWP","kaeltemittel":"R407C","nennKw":6.0,"modMinKw":1.5,"modMaxKw":6.0},{"id":"nibe_s1155_12","brand":"NIBE","model":"S1155-12 / S1255-12 (Sole)","wpTyp":"SWWP","kaeltemittel":"R407C","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"nibe_s1156_8","brand":"NIBE","model":"S1156-8 / S1256-8 (Sole)","wpTyp":"SWWP","kaeltemittel":"R454B","nennKw":8.0,"modMinKw":1.5,"modMaxKw":8.0},{"id":"stiebel_wpla_05","brand":"Stiebel Eltron","model":"WPL-A 05 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":5.0,"modMinKw":1.9,"modMaxKw":5.3},{"id":"stiebel_wpla_07","brand":"Stiebel Eltron","model":"WPL-A 07 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":7.0,"modMinKw":2.1,"modMaxKw":7.0},{"id":"stiebel_wpla_10","brand":"Stiebel Eltron","model":"WPL-A 10 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":10.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"stiebel_wpla_13","brand":"Stiebel Eltron","model":"WPL-A 13 HK 400 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":13.0,"modMinKw":3.6,"modMaxKw":13.0},{"id":"lg_therma_v_7","brand":"LG","model":"Therma V R290 Monobloc 7 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"lg_therma_v_9","brand":"LG","model":"Therma V R290 Monobloc 9 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"lg_therma_v_12","brand":"LG","model":"Therma V R290 Monobloc 12 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.8,"modMaxKw":12.0},{"id":"lg_therma_v_14","brand":"LG","model":"Therma V R290 Monobloc 14 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":14.0,"modMinKw":3.2,"modMaxKw":14.0},{"id":"lg_therma_v_16","brand":"LG","model":"Therma V R290 Monobloc 16 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.6,"modMaxKw":16.0},{"id":"samsung_ehs_5","brand":"Samsung","model":"EHS Mono R290 5 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.7,"modMaxKw":5.0},{"id":"samsung_ehs_8","brand":"Samsung","model":"EHS Mono R290 8 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.2,"modMaxKw":8.0},{"id":"samsung_ehs_12","brand":"Samsung","model":"EHS Mono R290 12 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"samsung_ehs_16","brand":"Samsung","model":"EHS Mono R290 16 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.8,"modMaxKw":16.0},{"id":"ovum_ac208p","brand":"Ovum","model":"AC208P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":1.8,"modMaxKw":8.0},{"id":"ovum_ac312p","brand":"Ovum","model":"AC312P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.5,"modMaxKw":12.0},{"id":"ovum_ac417p","brand":"Ovum","model":"AC417P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":17.0,"modMinKw":3.5,"modMaxKw":17.0},{"id":"weishaupt_wab_8","brand":"Weishaupt","model":"Aeroblock WAB 8","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0},{"id":"weishaupt_wab_11","brand":"Weishaupt","model":"Aeroblock WAB 11","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":11.0,"modMinKw":2.8,"modMaxKw":11.0},{"id":"weishaupt_wbb_12","brand":"Weishaupt","model":"Biblock WBB 12","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":12.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"weishaupt_wgb_8","brand":"Weishaupt","model":"Geoblock WGB 8 (Sole)","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0}];
 let _wpModelsCache = { ts: 0, list: FALLBACK_WP_MODELS, promise: null };
@@ -72,7 +98,7 @@ function formatModelSpecs(m) {
   return parts.join(" · ");
 }
 
-function parseElectricityPriceCt(rawVal, unitStr = "") {
+function parseElectricityPriceCt(rawVal, unitStr = "", allowZero = false) {
   if (rawVal === null || rawVal === undefined) return null;
   const s = String(rawVal).trim();
   if (!s) return null;
@@ -81,7 +107,8 @@ function parseElectricityPriceCt(rawVal, unitStr = "") {
   const unitLow = (String(unitStr || "") + " " + s).toLowerCase();
   const cleaned = s.replace(/\s*(ct\/kwh|cent\/kwh|eur\/kwh|€\/kwh|ct|cent|eur|€)/gi, "").replace(",", ".").trim();
   const n = Number(cleaned);
-  if (!Number.isFinite(n) || n <= 0) return null;
+  if (!Number.isFinite(n) || n < 0 || (!allowZero && n <= 0)) return null;
+  if (n === 0) return 0;
 
   const isExplicitCent = /\b(ct|cent)\b/.test(unitLow) || unitLow.includes("ct/");
   const isExplicitEur = (unitLow.includes("€") || unitLow.includes("eur")) && !isExplicitCent;
@@ -90,8 +117,55 @@ function parseElectricityPriceCt(rawVal, unitStr = "") {
   if (isExplicitEur) ct = n * 100;
   else if (!isExplicitCent && n < 2.0) ct = n * 100;
 
-  if (ct <= 0 || ct > 250) return null;
+  if (ct < 0 || ct > 250) return null;
   return ct;
+}
+
+function parseRefFuelPriceCt(refType, rawVal, unitVal = "ct_kwh", wirkungsgradVal = 100) {
+  const refObj = REFERENZ_BRENNSTOFFE.find((r) => r.value === refType && r.value);
+  if (!refObj) return null;
+  const uObj = (refObj.units || []).find((u) => u.value === unitVal) || refObj.units[0];
+  const s = String(rawVal !== null && rawVal !== undefined && String(rawVal).trim() !== "" ? rawVal : uObj.defaultVal).trim();
+  if (!s) return null;
+  const low = s.toLowerCase();
+  if (["unavailable", "unknown", "none", "nan", "null"].includes(low)) return null;
+  const cleaned = s.replace(/\s*(ct\/kwh|cent\/kwh|eur\/kwh|€\/kwh|€\/l|eur\/l|€\/t|eur\/t|ct|cent|eur|€)/gi, "").replace(",", ".").trim();
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  let baseCt = n * uObj.factorToCt;
+  if (uObj.value === "ct_kwh" && !/ct|cent/i.test(s) && n < 2.0) {
+    baseCt = n * 100;
+  }
+  const etaParsed = parseHaNumber(wirkungsgradVal);
+  const eff = etaParsed.ok && etaParsed.value >= 50 && etaParsed.value <= 105 ? etaParsed.value / 100 : 1.0;
+  return {
+    rawCt: baseCt,
+    effectiveCt: baseCt / eff,
+    etaPct: Math.round(eff * 100),
+    label: refObj.label,
+  };
+}
+
+function computeCarnotEta({ wpTyp, azHeizen, azGesamt, aussenTemp, quellTemp, vlTemp }) {
+  const wp = String(wpTyp || "LWWP").toUpperCase();
+  const isBrineOrWater = wp === "SWWP" || wp === "WWWP";
+  const isAir = wp === "LWWP" || wp === "LLWP";
+  const tSource = isBrineOrWater ? quellTemp : (isAir ? aussenTemp : quellTemp);
+  if (tSource === null || tSource === undefined || !Number.isFinite(tSource)) return null;
+  if (vlTemp === null || vlTemp === undefined || !Number.isFinite(vlTemp)) return null;
+  if (vlTemp <= tSource + 1.0 || tSource < -50 || vlTemp > 95) return null;
+  const useHeizen = azHeizen !== null && azHeizen !== undefined && Number.isFinite(azHeizen) && azHeizen > 0;
+  const cop = useHeizen ? azHeizen : azGesamt;
+  if (cop === null || cop === undefined || !Number.isFinite(cop) || cop <= 0) return null;
+  const carnotFactor = 1 - ((tSource + 273.15) / (vlTemp + 273.15));
+  if (carnotFactor <= 0) return null;
+  const etaPct = cop * carnotFactor * 100;
+  if (etaPct < 10 || etaPct > 90) return null;
+  return {
+    eta: Math.round(etaPct * 10) / 10,
+    basis: useHeizen ? "Heizen" : "Gesamt",
+    tSource,
+  };
 }
 const ARCHIVE_CACHE_TTL_MS = 10 * 60 * 1000;
 const STATS_CACHE_CURRENT_TTL_MS = 60 * 1000;
@@ -104,6 +178,7 @@ const PERIOD_TYPES = [
   { key: "MAZ", label: "MAZ", full: "Monatsarbeitszahl" },
   { key: "JAZ", label: "JAZ", full: "Jahresarbeitszahl" },
   { key: "PAZ", label: "PAZ", full: "Perioden-AZ" },
+  { key: "GAZ", label: "GAZ", full: "Gesamt-AZ (seit IBN)" },
 ];
 
 const WP_TYPEN = ["LWWP", "SWWP", "WWWP", "LLWP", "BWWP"];
@@ -160,6 +235,7 @@ const SENSOR_FIELDS = [
   { key: "vl_temp", label: "Ø Vorlauf (°C)", group: "opt" },
   { key: "rl_temp", label: "Ø Rücklauf (°C)", group: "opt" },
   { key: "raum_temp", label: "Ø Raumtemperatur (°C)", group: "opt" },
+  { key: "quell_temp", label: "Ø Quelltemperatur (°C, Sole/Brunnen)", group: "opt" },
   { key: "takte", label: "Kompressorstarts / Takte", group: "opt" },
   { key: "abtauungen", label: "Abtauzyklen", group: "opt" },
   { key: "zeitraum_entity", label: "Zeitraum-Sensor (optional)", group: "meta" },
@@ -176,6 +252,7 @@ const BASE_SENSOR_FIELDS = [
   { key: "vl_temp", label: "Vorlauftemperatur (°C → Ø auto)", group: "opt", kind: "temp" },
   { key: "rl_temp", label: "Rücklauftemperatur (°C → Ø auto)", group: "opt", kind: "temp" },
   { key: "raum_temp", label: "Raumtemperatur (°C → Ø auto)", group: "opt", kind: "temp" },
+  { key: "quell_temp", label: "Quelltemperatur Sole/Brunnen (°C → Ø auto)", group: "opt", kind: "temp" },
   { key: "takte", label: "Kompressorstarts – Gesamtzähler", group: "opt", kind: "counter" },
   { key: "abtauungen", label: "Abtauzyklen – Gesamtzähler", group: "opt", kind: "counter" },
 ];
@@ -195,6 +272,7 @@ const SNAPSHOT_ATTR_MAP = {
   vl_temp: ["vl_temp", "vlTemp"],
   rl_temp: ["rl_temp", "rlTemp"],
   raum_temp: ["raum_temp", "raumTemp"],
+  quell_temp: ["quell_temp", "quellTemp", "sole_temp"],
   takte: ["takte", "starts"],
   abtauungen: ["abtauungen", "defrosts"],
 };
@@ -418,14 +496,32 @@ function fmtIsoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function computePeriodWindow(typ, offset = -1, pazStartMonth = 5) {
+function formatGazSince(ibnDatum) {
+  const s = String(ibnDatum || "").trim();
+  const mIso = s.match(/^(?:seit\s*)?(\d{4})-(\d{2})/i);
+  if (mIso) return `seit ${mIso[2]}/${mIso[1]}`;
+  const mDe = s.match(/^(?:seit\s*)?(\d{2})[./](\d{4})$/i);
+  if (mDe) return `seit ${mDe[1]}/${mDe[2]}`;
+  return s || "seit IBN";
+}
+
+function computePeriodWindow(typ, offset = -1, pazStartMonth = 5, ibnDatum = "") {
   const now = new Date();
   const off = Math.min(0, Math.round(Number(offset) || 0));
   const startMonth = Math.max(1, Math.min(12, Math.round(Number(pazStartMonth) || 5)));
 
   let start, endExclusive, zeitraum, granularity;
 
-  if (typ === "TAZ") {
+  if (typ === "GAZ") {
+    const mIso = String(ibnDatum || "").trim().match(/^(\d{4})-(\d{2})/);
+    const startY = mIso ? Number(mIso[1]) : now.getFullYear() - 1;
+    const startM = mIso ? Number(mIso[2]) - 1 : 0;
+    start = new Date(startY, startM, 1, 0, 0, 0, 0);
+    endExclusive = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+    zeitraum = formatGazSince(ibnDatum);
+    granularity = "month";
+    return { start, endExclusive, queryEnd: now, zeitraum, granularity, isOngoing: true, offset: 0 };
+  } else if (typ === "TAZ") {
     start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + off, 0, 0, 0, 0);
     endExclusive = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 0, 0, 0, 0);
     zeitraum = fmtIsoDate(start);
@@ -476,8 +572,8 @@ function computePeriodWindow(typ, offset = -1, pazStartMonth = 5) {
   };
 }
 
-function computeDefaultPeriod(typ, mode = "previous", pazStartMonth = 5) {
-  return computePeriodWindow(typ, mode === "current" ? 0 : -1, pazStartMonth).zeitraum;
+function computeDefaultPeriod(typ, mode = "previous", pazStartMonth = 5, ibnDatum = "") {
+  return computePeriodWindow(typ, mode === "current" ? 0 : -1, pazStartMonth, ibnDatum).zeitraum;
 }
 
 function formatPeriodDisplay(typ, zeitraum, shortForm = false) {
@@ -502,6 +598,9 @@ function formatPeriodDisplay(typ, zeitraum, shortForm = false) {
   if (typ === "TAZ" && /^\d{4}-\d{2}-\d{2}$/.test(z)) {
     const [y, m, d] = z.split("-");
     return shortForm ? `${d}.${m}.` : `${d}.${m}.${y}`;
+  }
+  if (typ === "GAZ") {
+    return formatGazSince(z);
   }
   return z;
 }
@@ -732,6 +831,7 @@ class WpStatistikCard extends HTMLElement {
     this._archiveSearch = "";
     this._archiveTazFrom = "";
     this._archiveTazTo = "";
+    this._archiveExplorerY = "az";
     this._archiveExplorerX = "aussenTemp";
     this._archiveExplorerColor = "az";
     this._archiveExplorerTrend = true;
@@ -754,6 +854,7 @@ class WpStatistikCard extends HTMLElement {
       default_type: "MAZ",
       default_period_mode: "previous",
       paz_start_month: 5,
+      ibn_datum: "",
       umweltertrag_modus: false,
       show_unconfigured_tabs: false,
       show_archive_tab: true,
@@ -762,13 +863,24 @@ class WpStatistikCard extends HTMLElement {
       foren: ["Photovoltaikforum"],
       forum_freitext: "",
       wp_typ: "LWWP",
+      quelle: "",
       wp_preset_id: "",
       wp_modell: "",
       kaeltemittel: "",
+      strompreis_modus: "simple",
       strompreis_entity: "",
       strompreis_fest: "",
+      strom_netz_entity: "",
+      strom_pv_entity: "",
+      strom_akku_entity: "",
+      preis_netz: "",
+      preis_pv: "",
+      preis_akku: "",
       referenz_brennstoff: "",
+      referenz_einheit: "ct_kwh",
+      referenz_preis_entity: "",
       referenz_preis: "",
+      referenz_wirkungsgrad: 100,
       flaeche: "",
       gebaeude: "",
       verteilung: "Heizkörper (HK)",
@@ -799,16 +911,28 @@ class WpStatistikCard extends HTMLElement {
       default_type: "MAZ",
       default_period_mode: "previous",
       paz_start_month: 5,
+      ibn_datum: "",
       umweltertrag_modus: false,
       show_unconfigured_tabs: false,
       show_archive_tab: true,
       wp_typ: "LWWP",
+      quelle: "",
       wp_preset_id: "",
       kaeltemittel: "",
+      strompreis_modus: "simple",
       strompreis_entity: "",
       strompreis_fest: "",
+      strom_netz_entity: "",
+      strom_pv_entity: "",
+      strom_akku_entity: "",
+      preis_netz: "",
+      preis_pv: "",
+      preis_akku: "",
       referenz_brennstoff: "",
+      referenz_einheit: "ct_kwh",
+      referenz_preis_entity: "",
       referenz_preis: "",
+      referenz_wirkungsgrad: 100,
       models_url: DEFAULT_MODELS_URL,
       verteilung: "Heizkörper (HK)",
       messmethode: "intern",
@@ -857,6 +981,15 @@ class WpStatistikCard extends HTMLElement {
       return;
     }
     if (this._isBaseMode()) {
+      if (this._activeType === "GAZ") {
+        const sig = this._computeSensorSignature();
+        if (sig !== this._lastStateSignature || !this._rendered) {
+          this._lastStateSignature = sig;
+          if (!this._editOpen) this._render();
+          else this._updateLivePreviewOnly();
+        }
+        return;
+      }
       const neededKey = this._getBaseStatsCacheKey();
       if (neededKey && neededKey !== this._statsLoadedKey && !this._statsLoading) {
         this._ensureBaseStatsLoaded(false);
@@ -937,7 +1070,8 @@ class WpStatistikCard extends HTMLElement {
     return computePeriodWindow(
       this._activeType,
       this._periodOffset,
-      this._config?.paz_start_month || 5
+      this._config?.paz_start_month || 5,
+      this._config?.ibn_datum || ""
     );
   }
 
@@ -952,6 +1086,13 @@ class WpStatistikCard extends HTMLElement {
 
   async _ensureBaseStatsLoaded(force = false) {
     if (!this._isBaseMode() || !this._hass) return;
+    if (this._activeType === "GAZ") {
+      this._statsLoading = false;
+      this._statsError = null;
+      this._lastStateSignature = this._computeSensorSignature();
+      this._render();
+      return;
+    }
     const bs = this._getConfiguredBaseSensors();
     const uniqueIds = [...new Set(Object.values(bs))];
     if (uniqueIds.length === 0) {
@@ -1108,9 +1249,22 @@ class WpStatistikCard extends HTMLElement {
         parts.push(`p:${pEnt}=${st ? st.state : "MISSING"}`);
       }
     }
-    if (this._config.strompreis_entity) {
-      const spSt = this._hass.states[this._config.strompreis_entity];
-      parts.push(`sp:${this._config.strompreis_entity}=${spSt ? spSt.state : "MISSING"}`);
+    if (this._isBaseMode() && this._activeType === "GAZ") {
+      const bs = this._getConfiguredBaseSensors();
+      for (const f of BASE_SENSOR_FIELDS) {
+        const ent = bs[f.key];
+        if (ent) {
+          const st = this._hass.states[ent];
+          parts.push(`gaz:${ent}=${st ? st.state : "MISSING"}`);
+        }
+      }
+    }
+    for (const extraKey of ["strompreis_entity", "strom_netz_entity", "strom_pv_entity", "strom_akku_entity", "referenz_preis_entity"]) {
+      const ent = this._config[extraKey];
+      if (ent) {
+        const st = this._hass.states[ent];
+        parts.push(`${extraKey}:${ent}=${st ? st.state : "MISSING"}`);
+      }
     }
     return parts.join("|");
   }
@@ -1196,8 +1350,28 @@ class WpStatistikCard extends HTMLElement {
       return { value: parsed.value, source: "manual", invalid: parsed.invalid, entity: null, raw: ovVal };
     }
 
-    // Modus 1: Basis-Sensoren aus HA-Langzeitstatistik
+    // Modus 1: Basis-Sensoren (GAZ direkt aus Gesamtzählerstand, sonst HA-Langzeitstatistik)
     if (this._isBaseMode()) {
+      if (this._activeType === "GAZ") {
+        const fDef = BASE_SENSOR_FIELDS.find((f) => f.key === fieldKey);
+        if (!fDef || (fDef.kind !== "energy" && fDef.kind !== "counter")) {
+          return { value: null, source: "none", invalid: false, entity: null };
+        }
+        const entId = this._config?.base_sensors?.[fieldKey];
+        if (!entId || !String(entId).trim()) {
+          return { value: null, source: "none", invalid: false, entity: null };
+        }
+        const st = this._hass?.states?.[String(entId).trim()];
+        if (!st) {
+          return { value: null, source: "counter", invalid: true, entity: entId, raw: "nicht gefunden" };
+        }
+        const parsed = parseHaNumber(st.state);
+        if (!parsed.ok) {
+          return { value: null, source: "counter", invalid: parsed.invalid, entity: entId, raw: parsed.raw };
+        }
+        const scale = fDef.kind === "energy" ? getEnergyScaleFactor(st) : 1;
+        return { value: Math.max(0, parsed.value * scale), source: "counter", invalid: false, entity: entId };
+      }
       const vals = this._statsData?.values || {};
       if (Object.prototype.hasOwnProperty.call(vals, fieldKey)) {
         const v = vals[fieldKey];
@@ -1304,7 +1478,7 @@ class WpStatistikCard extends HTMLElement {
       zeitraum = this._getCurrentBaseWindow().zeitraum;
     } else {
       const zeitraumSensor = this._readMetric("zeitraum_entity", true, sourceCtx);
-      zeitraum = zeitraumSensor.value || computeDefaultPeriod(typ, this._periodMode, cfg.paz_start_month || 5);
+      zeitraum = zeitraumSensor.value || computeDefaultPeriod(typ, this._periodMode, cfg.paz_start_month || 5, cfg.ibn_datum || "");
     }
 
     const sh = this._readMetric("strom_heizen", false, sourceCtx);
@@ -1320,6 +1494,7 @@ class WpStatistikCard extends HTMLElement {
     const vl = this._readMetric("vl_temp", false, sourceCtx);
     const rl = this._readMetric("rl_temp", false, sourceCtx);
     const rt = this._readMetric("raum_temp", false, sourceCtx);
+    const qt = this._readMetric("quell_temp", false, sourceCtx);
     const takte = this._readMetric("takte", false, sourceCtx);
     const abtauungen = this._readMetric("abtauungen", false, sourceCtx);
 
@@ -1366,7 +1541,7 @@ class WpStatistikCard extends HTMLElement {
       waermeGesamt = addUmwelt(wgRaw, sg);
     }
 
-    if (isBase && this._statsData?.missingStats?.length > 0) {
+    if (isBase && typ !== "GAZ" && this._statsData?.missingStats?.length > 0) {
       const missingEnergy = this._statsData.missingStats.filter((m) => m.kind === "energy");
       const missingOpt = this._statsData.missingStats.filter((m) => m.kind !== "energy");
       if (missingEnergy.length > 0 && (stromGesamt === null || waermeGesamt === null)) {
@@ -1381,17 +1556,30 @@ class WpStatistikCard extends HTMLElement {
 
     const optCheck = [
       ["Ø AT", at], ["Min. AT", minAt], ["Max. AT", maxAt],
-      ["Ø VL", vl], ["Ø RL", rl], ["Ø RT", rt],
+      ["Ø VL", vl], ["Ø RL", rl], ["Ø RT", rt], ["Ø Quelle", qt],
       ["Takte", takte], ["Abtauungen", abtauungen],
     ];
     for (const [lbl, m] of optCheck) {
       if (m.invalid) warnings.push(`${lbl} (${m.entity}): ${m.raw} – wird ausgelassen`);
     }
 
+    const wpTypNorm = String(cfg.wp_typ || "LWWP").toUpperCase();
+    const isBrineOrWater = wpTypNorm === "SWWP" || wpTypNorm === "WWWP";
+    const quelle = isBrineOrWater ? String(cfg.quelle || "").trim() : "";
+    const quellTemp = isBrineOrWater ? qt.value : null;
+
     const azHeizen = stromHeizen > 0 && waermeHeizen > 0 ? waermeHeizen / stromHeizen : null;
     const azWW = stromWW > 0 && waermeWW > 0 ? waermeWW / stromWW : null;
     const azGesamt = stromGesamt > 0 && waermeGesamt > 0 ? waermeGesamt / stromGesamt : null;
     const deltaT = vl.value !== null && rl.value !== null ? vl.value - rl.value : null;
+    const carnotEta = computeCarnotEta({
+      wpTyp: wpTypNorm,
+      azHeizen,
+      azGesamt,
+      aussenTemp: at.value,
+      quellTemp,
+      vlTemp: vl.value,
+    });
 
     const flaecheParsed = parseHaNumber(cfg.flaeche);
     const flaeche = flaecheParsed.ok && flaecheParsed.value > 0 ? flaecheParsed.value : null;
@@ -1401,27 +1589,87 @@ class WpStatistikCard extends HTMLElement {
       ? (waermeWW / waermeGesamt) * 100
       : null;
 
-    // Lokaler Strompreis (HA-Sensor hat Vorrang vor festem Textwert; bleibt rein lokal!)
+    // Lokaler Strompreis & PV-/Speicher-/Netz-Mix (bleibt rein lokal!)
     let strompreisCt = null;
     let strompreisSource = "none";
-    if (cfg.strompreis_entity && String(cfg.strompreis_entity).trim()) {
-      const spSt = this._hass?.states?.[String(cfg.strompreis_entity).trim()];
-      if (spSt) {
-        strompreisCt = parseElectricityPriceCt(spSt.state, spSt.attributes?.unit_of_measurement || "");
-        if (strompreisCt !== null) strompreisSource = "sensor";
+    let mixAutarkPct = null;
+    let mixGridSavingEur = null;
+    let stromkostenEur = null;
+    let mixDetails = null;
+
+    if (cfg.strompreis_modus === "mix") {
+      const readKwhEnt = (entSpec) => {
+        if (!entSpec || !String(entSpec).trim()) return null;
+        const st = this._hass?.states?.[String(entSpec).trim()];
+        if (!st) return null;
+        const p = parseHaNumber(st.state);
+        return p.ok ? Math.max(0, p.value * getEnergyScaleFactor(st)) : null;
+      };
+      const pvKwh = readKwhEnt(cfg.strom_pv_entity) || 0;
+      const akkuKwh = readKwhEnt(cfg.strom_akku_entity) || 0;
+      let netzKwh = readKwhEnt(cfg.strom_netz_entity);
+      if (netzKwh === null && stromGesamt > 0) {
+        netzKwh = Math.max(0, stromGesamt - pvKwh - akkuKwh);
+      }
+      const sumKwh = (netzKwh || 0) + pvKwh + akkuKwh;
+      const pNetz = parseElectricityPriceCt(cfg.preis_netz, "", true);
+      const pPv = parseElectricityPriceCt(cfg.preis_pv, "", true);
+      const pAkku = parseElectricityPriceCt(cfg.preis_akku, "", true);
+      if (sumKwh > 0 && (pNetz !== null || pPv !== null || pAkku !== null)) {
+        const cNetz = (netzKwh || 0) * (pNetz ?? 0);
+        const cPv = pvKwh * (pPv ?? 0);
+        const cAkku = akkuKwh * (pAkku ?? 0);
+        strompreisCt = (cNetz + cPv + cAkku) / sumKwh;
+        strompreisSource = "mix";
+        stromkostenEur = (cNetz + cPv + cAkku) / 100;
+        mixAutarkPct = ((pvKwh + akkuKwh) / sumKwh) * 100;
+        if (pNetz !== null) {
+          mixGridSavingEur = Math.max(0, (sumKwh * pNetz) / 100 - stromkostenEur);
+        }
+        mixDetails = {
+          netzKwh: netzKwh || 0,
+          pvKwh,
+          akkuKwh,
+          pNetz,
+          pPv,
+          pAkku,
+        };
       }
     }
-    if (strompreisCt === null && cfg.strompreis_fest !== undefined && String(cfg.strompreis_fest).trim() !== "") {
-      strompreisCt = parseElectricityPriceCt(cfg.strompreis_fest, "");
-      if (strompreisCt !== null) strompreisSource = "manual";
-    }
-    const waermepreisCt = strompreisCt !== null && azGesamt > 0 ? strompreisCt / azGesamt : null;
-    const stromkostenEur = strompreisCt !== null && stromGesamt > 0 ? (stromGesamt * strompreisCt) / 100 : null;
 
-    const refTypeObj = REFERENZ_BRENNSTOFFE.find((r) => r.value === cfg.referenz_brennstoff && r.value);
-    const refPreisCt = refTypeObj
-      ? parseElectricityPriceCt(cfg.referenz_preis || refTypeObj.defaultPreis, "ct")
-      : null;
+    if (strompreisCt === null) {
+      if (cfg.strompreis_entity && String(cfg.strompreis_entity).trim()) {
+        const spSt = this._hass?.states?.[String(cfg.strompreis_entity).trim()];
+        if (spSt) {
+          strompreisCt = parseElectricityPriceCt(spSt.state, spSt.attributes?.unit_of_measurement || "");
+          if (strompreisCt !== null) strompreisSource = "sensor";
+        }
+      }
+      if (strompreisCt === null && cfg.strompreis_fest !== undefined && String(cfg.strompreis_fest).trim() !== "") {
+        strompreisCt = parseElectricityPriceCt(cfg.strompreis_fest, "");
+        if (strompreisCt !== null) strompreisSource = "manual";
+      }
+      if (strompreisCt !== null && stromGesamt > 0) {
+        stromkostenEur = (stromGesamt * strompreisCt) / 100;
+      }
+    }
+
+    const waermepreisCt = strompreisCt !== null && azGesamt > 0 ? strompreisCt / azGesamt : null;
+
+    let rawRefPreis = cfg.referenz_preis;
+    if (cfg.referenz_preis_entity && String(cfg.referenz_preis_entity).trim()) {
+      const rpSt = this._hass?.states?.[String(cfg.referenz_preis_entity).trim()];
+      if (rpSt && parseHaNumber(rpSt.state).ok) {
+        rawRefPreis = rpSt.state;
+      }
+    }
+    const refParsed = parseRefFuelPriceCt(
+      cfg.referenz_brennstoff,
+      rawRefPreis,
+      cfg.referenz_einheit || "ct_kwh",
+      cfg.referenz_wirkungsgrad ?? 100
+    );
+    const refPreisCt = refParsed ? refParsed.effectiveCt : null;
     const refDiffPct = waermepreisCt !== null && refPreisCt > 0
       ? ((refPreisCt - waermepreisCt) / refPreisCt) * 100
       : null;
@@ -1484,6 +1732,9 @@ class WpStatistikCard extends HTMLElement {
       rlTemp: rl.value,
       deltaT,
       raumTemp: rt.value,
+      quelle,
+      quellTemp,
+      carnotEta,
       takte: takte.value !== null ? Math.round(takte.value) : null,
       abtauungen: abtauungen.value !== null ? Math.round(abtauungen.value) : null,
       flaeche,
@@ -1492,9 +1743,15 @@ class WpStatistikCard extends HTMLElement {
       wwAnteilPct,
       strompreisCt,
       strompreisSource,
+      mixAutarkPct,
+      mixGridSavingEur,
+      mixDetails,
       waermepreisCt,
       stromkostenEur,
-      refBrennstoffLabel: refTypeObj ? refTypeObj.label : "",
+      refBrennstoffLabel: refParsed ? refParsed.label : "",
+      refEinheit: cfg.referenz_einheit || "ct_kwh",
+      refRawPreis: rawRefPreis !== undefined && rawRefPreis !== null ? String(rawRefPreis).trim() : "",
+      refEtaPct: refParsed ? refParsed.etaPct : 100,
       refPreisCt,
       refDiffPct,
       forumString: allForen.join(", "),
@@ -1533,6 +1790,8 @@ class WpStatistikCard extends HTMLElement {
     if (d.vlTemp !== null) params.set("vlTemp", String(roundNum(d.vlTemp, 1)));
     if (d.rlTemp !== null) params.set("rlTemp", String(roundNum(d.rlTemp, 1)));
     if (d.raumTemp !== null) params.set("raumTemp", String(roundNum(d.raumTemp, 1)));
+    if (d.quellTemp !== null) params.set("quellTemp", String(roundNum(d.quellTemp, 1)));
+    if (d.quelle) params.set("quelle", d.quelle);
     if (d.takte !== null) params.set("takte", String(d.takte));
     if (d.abtauungen !== null) params.set("abtauungen", String(d.abtauungen));
     if (this._zuheizung.length) params.set("zuheizung", this._zuheizung.join(", "));
@@ -1546,10 +1805,22 @@ class WpStatistikCard extends HTMLElement {
     if (cfg.wp_typ) params.set("wpTyp", cfg.wp_typ);
     if (cfg.wp_modell) params.set("wpModell", cfg.wp_modell);
     if (cfg.kaeltemittel) params.set("kaeltemittel", cfg.kaeltemittel);
-    if (d.strompreisCt !== null) params.set("strompreis", String(roundNum(d.strompreisCt, 1)));
+    if (d.mixDetails) {
+      params.set("fuelMode", "mix");
+      params.set("stromNetz", String(roundNum(d.mixDetails.netzKwh, 1)));
+      if (d.mixDetails.pvKwh > 0) params.set("stromPv", String(roundNum(d.mixDetails.pvKwh, 1)));
+      if (d.mixDetails.akkuKwh > 0) params.set("stromAkku", String(roundNum(d.mixDetails.akkuKwh, 1)));
+      if (d.mixDetails.pNetz !== null) params.set("preisNetz", String(roundNum(d.mixDetails.pNetz, 1)));
+      if (d.mixDetails.pPv !== null) params.set("preisPv", String(roundNum(d.mixDetails.pPv, 1)));
+      if (d.mixDetails.pAkku !== null) params.set("preisAkku", String(roundNum(d.mixDetails.pAkku, 1)));
+    } else if (d.strompreisCt !== null) {
+      params.set("strompreis", String(roundNum(d.strompreisCt, 1)));
+    }
     if (cfg.referenz_brennstoff && d.refPreisCt !== null) {
       params.set("refBrennstoff", cfg.referenz_brennstoff);
-      params.set("refPreis", String(roundNum(d.refPreisCt, 1)));
+      if (d.refEinheit) params.set("refEinheit", d.refEinheit);
+      params.set("refPreis", d.refRawPreis || String(roundNum(d.refPreisCt, 1)));
+      if (d.refEtaPct && d.refEtaPct !== 100) params.set("refWirkungsgrad", String(d.refEtaPct));
     }
     if (d.flaeche) params.set("flaeche", String(d.flaeche));
     if (cfg.gebaeude) params.set("gebaeude", cfg.gebaeude);
@@ -1620,6 +1891,8 @@ class WpStatistikCard extends HTMLElement {
         pinHash,
         raumTemp: d.raumTemp !== null ? String(roundNum(d.raumTemp, 1)) : "",
         kaeltemittel: String(cfg.kaeltemittel || "").trim(),
+        quelle: d.quelle || "",
+        quellTemp: d.quellTemp !== null ? String(roundNum(d.quellTemp, 1)) : "",
       };
 
       const res = await fetch(apiUrl, {
@@ -1667,6 +1940,11 @@ class WpStatistikCard extends HTMLElement {
     if (typ === "TAZ") {
       const dateMatch = zeitraum.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
       if (dateMatch) periodKey = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
+    } else if (typ === "GAZ") {
+      const mSeit = zeitraum.match(/^(?:seit\s*)?(\d{2})[./](\d{4})$/i);
+      const mIso = zeitraum.match(/^(?:seit\s*)?(\d{4})-(\d{2})/i);
+      if (mSeit) periodKey = `${mSeit[2]}-${mSeit[1]}`;
+      else if (mIso) periodKey = `${mIso[1]}-${mIso[2]}`;
     }
     const stromGes = parseArchiveNum(row.stromGesamt);
     const waermeGes = parseArchiveNum(row.waermeGesamt);
@@ -1717,6 +1995,19 @@ class WpStatistikCard extends HTMLElement {
       vlTemp: parseArchiveNum(row.vlTemp),
       rlTemp: parseArchiveNum(row.rlTemp),
       raumTemp: parseArchiveNum(row.raumTemp),
+      quelle: String(row.quelle || "").trim(),
+      quellTemp: parseArchiveNum(row.quellTemp),
+      carnotEta: (() => {
+        const obj = computeCarnotEta({
+          wpTyp: String(row.wpTyp || "LWWP").trim(),
+          azHeizen: parseArchiveNum(row.azHeizen),
+          azGesamt: azGes,
+          aussenTemp: parseArchiveNum(row.aussenTemp),
+          quellTemp: parseArchiveNum(row.quellTemp),
+          vlTemp: parseArchiveNum(row.vlTemp),
+        });
+        return obj ? obj.eta : null;
+      })(),
       kommentar: String(row.kommentar || "").trim(),
     };
   }
@@ -1925,8 +2216,14 @@ class WpStatistikCard extends HTMLElement {
       vlTemp: { label: "Ø Vorlauftemperatur", unit: "°C", get: (e) => e.vlTemp },
       tempHub: { label: "Temperaturhub VL − AT", unit: "K", get: (e) => e.vlTemp !== null && e.aussenTemp !== null ? e.vlTemp - e.aussenTemp : null },
     };
+    const yOptions = {
+      az: { label: "AZ", unit: "", decimals: 2, get: (e) => e.azGesamt },
+      carnotEta: { label: "Gütegrad η", unit: "%", decimals: 1, get: (e) => e.carnotEta },
+    };
     const xMeta = xOptions[this._archiveExplorerX] || xOptions.aussenTemp;
-    const pts = filtered.map((entry) => ({ entry, x: xMeta.get(entry), y: entry.azGesamt }))
+    const yMeta = yOptions[this._archiveExplorerY] || yOptions.az;
+    const isCarnotY = this._archiveExplorerY === "carnotEta";
+    const pts = filtered.map((entry) => ({ entry, x: xMeta.get(entry), y: yMeta.get(entry) }))
       .filter((p) => p.x !== null && Number.isFinite(p.x) && p.y !== null && Number.isFinite(p.y));
     const W = 520, H = 250, padL = 44, padR = 16, padT = 20, padB = 34;
     const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -1934,6 +2231,10 @@ class WpStatistikCard extends HTMLElement {
     const gridStroke = isDarkTheme ? "rgba(148,163,184,0.22)" : "rgba(148,163,184,0.38)";
     const zeroStroke = isDarkTheme ? "rgba(148,163,184,0.72)" : "rgba(71,85,105,0.65)";
     const control = '<div class="explorer-controls">' +
+      '<label>Y-Achse <select id="arch-explorer-y">' +
+      '<option value="az"' + (this._archiveExplorerY === "az" ? ' selected' : '') + '>Arbeitszahl (AZ)</option>' +
+      '<option value="carnotEta"' + (this._archiveExplorerY === "carnotEta" ? ' selected' : '') + '>Carnot-Gütegrad η (%)</option>' +
+      '</select></label>' +
       '<label>X-Achse <select id="arch-explorer-x">' +
       '<option value="aussenTemp"' + (this._archiveExplorerX === "aussenTemp" ? ' selected' : '') + '>Ø Außentemperatur</option>' +
       '<option value="vlTemp"' + (this._archiveExplorerX === "vlTemp" ? ' selected' : '') + '>Ø Vorlauftemperatur</option>' +
@@ -1949,7 +2250,7 @@ class WpStatistikCard extends HTMLElement {
       (this._archiveExplorerTrend ? ' checked' : '') + '> OLS-Trendlinie</label></div>';
 
     if (pts.length === 0) {
-      return control + '<div class="scatter-empty">Keine Datenpunkte für diese X-Achse und Filterauswahl vorhanden.</div>';
+      return control + '<div class="scatter-empty">Keine Datenpunkte für diese Achsen- und Filterauswahl vorhanden.</div>';
     }
 
     const xs = pts.map((p) => p.x);
@@ -1960,9 +2261,14 @@ class WpStatistikCard extends HTMLElement {
       const padX = Math.max(0.7, (maxX - minX) * 0.08);
       minX -= padX; maxX += padX;
     }
-    const minY = Math.max(1.5, Math.floor((Math.min(...ys) - 0.4) * 2) / 2);
-    let maxY = Math.min(7.5, Math.ceil((Math.max(...ys) + 0.4) * 2) / 2);
-    if (maxY - minY < 1.5) maxY = minY + 1.5;
+    const minY = isCarnotY
+      ? Math.max(10, Math.floor((Math.min(...ys) - 3) / 5) * 5)
+      : Math.max(1.5, Math.floor((Math.min(...ys) - 0.4) * 2) / 2);
+    let maxY = isCarnotY
+      ? Math.min(90, Math.ceil((Math.max(...ys) + 3) / 5) * 5)
+      : Math.min(7.5, Math.ceil((Math.max(...ys) + 0.4) * 2) / 2);
+    if (!isCarnotY && maxY - minY < 1.5) maxY = minY + 1.5;
+    if (isCarnotY && maxY - minY < 15) maxY = Math.min(90, minY + 15);
 
     const sx = (v) => padL + ((v - minX) / (maxX - minX)) * plotW;
     const sy = (v) => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
@@ -1977,7 +2283,7 @@ class WpStatistikCard extends HTMLElement {
         '" y="' + (H - 9) + '" text-anchor="middle" font-size="10" fill="' + textFill + '">' +
         fmtNum(x, 0) + '</text>';
     }
-    const yStep = maxY - minY > 3.5 ? 1 : 0.5;
+    const yStep = isCarnotY ? ((maxY - minY) > 35 ? 10 : 5) : (maxY - minY > 3.5 ? 1 : 0.5);
     let yLines = "";
     for (let y = minY; y <= maxY + 0.001; y += yStep) {
       const py = sy(y);
@@ -1985,7 +2291,7 @@ class WpStatistikCard extends HTMLElement {
         '" y2="' + py.toFixed(1) + '" stroke="' + gridStroke +
         '" stroke-width="0.9" stroke-dasharray="2,3"/><text x="' + (padL - 6) +
         '" y="' + (py + 3.2).toFixed(1) + '" text-anchor="end" font-size="10" fill="' +
-        textFill + '">' + fmtNum(y, 1) + '</text>';
+        textFill + '">' + (isCarnotY ? Math.round(y) + "%" : fmtNum(y, 1)) + '</text>';
     }
 
     let trendPath = "", trendInfo = "";
@@ -2039,7 +2345,8 @@ class WpStatistikCard extends HTMLElement {
       const radius = selected ? 7 : (own ? 5.8 : 4.5);
       const fill = pointColor(p.entry);
       const title = (p.entry.nickname || "Anonym") + " · " + p.entry.typ + " " +
-        formatPeriodDisplay(p.entry.typ, p.entry.zeitraum, true) + " · AZ " + fmtNum(p.y, 2) +
+        formatPeriodDisplay(p.entry.typ, p.entry.zeitraum, true) + " · " + yMeta.label + " " +
+        fmtNum(p.y, yMeta.decimals) + (yMeta.unit ? " " + yMeta.unit : "") +
         " · " + xMeta.label + ": " + fmtNum(p.x, 1) + " " + xMeta.unit;
       return '<g class="scatter-pt" data-pt-id="' + escapeHtml(p.entry.id) +
         '" style="cursor:pointer;"><title>' + escapeHtml(title) + '</title>' +
@@ -2066,10 +2373,11 @@ class WpStatistikCard extends HTMLElement {
     }
 
     return control +
-      '<div class="scatter-wrap"><div class="scatter-head"><span>AZ vs. ' + escapeHtml(xMeta.label) +
-      ' (' + pts.length + ' Punkte)</span><span>Ø AZ ' + fmtNum(avgAz, 2) + ' bei ' +
+      '<div class="scatter-wrap"><div class="scatter-head"><span>' + escapeHtml(yMeta.label) + ' vs. ' + escapeHtml(xMeta.label) +
+      ' (' + pts.length + ' Punkte)</span><span>Ø ' + escapeHtml(yMeta.label) + ' ' + fmtNum(avgAz, yMeta.decimals) +
+      (yMeta.unit ? ' ' + yMeta.unit : '') + ' bei ' +
       fmtNum(avgX, 1) + ' ' + xMeta.unit + trendInfo + '</span></div>' +
-      '<svg viewBox="0 0 ' + W + ' ' + H + '" class="scatter-svg" role="img" aria-label="Data Explorer: Arbeitszahl gegen ' +
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" class="scatter-svg" role="img" aria-label="Data Explorer: ' + escapeHtml(yMeta.label) + ' gegen ' +
       escapeHtml(xMeta.label) + '">' + yLines + xLines + trendPath + dots + '</svg></div>' +
       '<div class="explorer-legend">' + legend + '</div>';
   }
@@ -2897,11 +3205,21 @@ class WpStatistikCard extends HTMLElement {
         : "Außentemperatur";
       subKpis.push({ title: "Ø Außen", val: `${fmtNum(d.aussenTemp, 1)} °C`, sub: mm });
     }
+    if (d.quellTemp !== null) {
+      subKpis.push({
+        title: "Ø Quelle",
+        val: `${fmtNum(d.quellTemp, 1)} °C`,
+        sub: d.quelle || "Sole / Brunnen",
+      });
+    }
     if (d.vlTemp !== null || d.rlTemp !== null) {
+      const vlSubParts = [];
+      if (d.deltaT !== null) vlSubParts.push(`ΔT ${fmtNum(d.deltaT, 1)} K`);
+      if (d.carnotEta) vlSubParts.push(`Gütegrad η: ${fmtNum(d.carnotEta.eta, 1)} %`);
       subKpis.push({
         title: "Ø VL / RL",
         val: `${fmtNum(d.vlTemp, 1)} / ${fmtNum(d.rlTemp, 1)} °C`,
-        sub: d.deltaT !== null ? `Spreizung ΔT ${fmtNum(d.deltaT, 1)} K` : "Heizkreis",
+        sub: vlSubParts.length ? vlSubParts.join(" · ") : "Heizkreis",
       });
     }
     if (d.raumTemp !== null) {
@@ -2915,13 +3233,15 @@ class WpStatistikCard extends HTMLElement {
       });
     }
     if (d.waermepreisCt !== null) {
-      let wpSub = `Strom ${fmtNum(d.strompreisCt, 1)} ct · ${fmtNum(d.stromkostenEur, 2)} €`;
+      const mixPrefix = d.mixAutarkPct !== null ? `PV/Akku ${fmtNum(d.mixAutarkPct, 0)} % · ` : "";
+      let wpSub = `${mixPrefix}${d.mixAutarkPct !== null ? "Ø Mix" : "Strom"} ${fmtNum(d.strompreisCt, 1)} ct · ${fmtNum(d.stromkostenEur, 2)} €`;
       if (d.refDiffPct !== null && d.refBrennstoffLabel) {
         const sign = d.refDiffPct >= 0 ? "−" : "+";
-        wpSub = `${sign}${fmtNum(Math.abs(d.refDiffPct), 0)} % vs. ${d.refBrennstoffLabel} (${fmtNum(d.refPreisCt, 1)} ct) · ${fmtNum(d.stromkostenEur, 2)} €`;
+        const etaNote = d.refEtaPct && d.refEtaPct < 100 ? ` (η=${d.refEtaPct}%)` : "";
+        wpSub = `${mixPrefix}${sign}${fmtNum(Math.abs(d.refDiffPct), 0)} % vs. ${d.refBrennstoffLabel}${etaNote} · ${fmtNum(d.stromkostenEur, 2)} €`;
       }
       subKpis.push({
-        title: "Wärmepreis (lokal)",
+        title: d.mixAutarkPct !== null ? "Wärmepreis (PV-Mix)" : "Wärmepreis (lokal)",
         val: `${fmtNum(d.waermepreisCt, 1)} ct/kWh`,
         sub: wpSub,
       });
@@ -2939,19 +3259,23 @@ class WpStatistikCard extends HTMLElement {
 
       <div class="period-bar">
         <div class="period-nav">
-          ${d.isBase ? `<button class="step-btn" id="btn-step-prev" title="Einen Zeitraum zurück">◀</button>` : ""}
+          ${d.isBase && d.typ !== "GAZ" ? `<button class="step-btn" id="btn-step-prev" title="Einen Zeitraum zurück">◀</button>` : ""}
           <div class="period-text">
             ${d.typ}: ${escapeHtml(d.zeitraumDisplay)}
             ${d.hasManualOverrides ? ' <span style="opacity:0.75">(angepasst)</span>' : ""}
           </div>
-          ${d.isBase ? `<button class="step-btn" id="btn-step-next" ${this._periodOffset >= 0 ? "disabled" : ""} title="Einen Zeitraum vor">▶</button>` : ""}
+          ${d.isBase && d.typ !== "GAZ" ? `<button class="step-btn" id="btn-step-next" ${this._periodOffset >= 0 ? "disabled" : ""} title="Einen Zeitraum vor">▶</button>` : ""}
         </div>
         <div class="period-controls">
-          <div class="period-switch">
-            <button class="${isPrevActive ? "active" : ""}" data-pmode="previous">${prevLbl}</button>
-            <button class="${isCurrActive ? "active" : ""}" data-pmode="current">${currLbl}</button>
-          </div>
-          ${d.isBase ? `<button class="step-btn" id="btn-stats-refresh" title="HA-Statistik neu abrufen">${this._statsLoading ? "…" : "↻"}</button>` : ""}
+          ${d.typ === "GAZ" ? `
+            <span class="info-chip" style="margin:0;">Gesamtzähler seit IBN</span>
+          ` : `
+            <div class="period-switch">
+              <button class="${isPrevActive ? "active" : ""}" data-pmode="previous">${prevLbl}</button>
+              <button class="${isCurrActive ? "active" : ""}" data-pmode="current">${currLbl}</button>
+            </div>
+          `}
+          ${d.isBase ? `<button class="step-btn" id="btn-stats-refresh" title="Werte neu abrufen">${this._statsLoading ? "…" : "↻"}</button>` : ""}
         </div>
       </div>
 
@@ -3024,8 +3348,9 @@ class WpStatistikCard extends HTMLElement {
       </div>
 
       <div class="badge-strip">
+        ${d.quelle ? `<span class="info-chip">🌍 ${escapeHtml(d.quelle)}</span>` : ""}
         ${cfg.kaeltemittel ? `<span class="info-chip">❄️ ${escapeHtml(cfg.kaeltemittel)}</span>` : ""}
-        ${d.isBase ? `<span class="info-chip">📊 HA-Langzeitstatistik</span>` : ""}
+        ${d.isBase ? `<span class="info-chip">${d.typ === "GAZ" ? "🔢 HMU-Gesamtzähler" : "📊 HA-Langzeitstatistik"}</span>` : ""}
         ${d.usingSnapshot ? `<span class="info-chip accent">📸 24h/Perioden-Snapshot aktiv</span>` : ""}
         ${d.umweltMode ? `<span class="info-chip accent">Umweltertrag + Strom aktiv</span>` : ""}
         ${cfg.pin ? `<span class="info-chip">🔒 PIN-Schutz aktiv</span>` : `<span class="info-chip">Ohne Schutz-PIN</span>`}
@@ -3090,6 +3415,7 @@ class WpStatistikCard extends HTMLElement {
     const stromQm = rows.map((e) => e.stromProQm).filter((v) => v !== null && v > 0);
     const waermeQm = rows.map((e) => e.kwhProQm).filter((v) => v !== null && v > 0);
     const wwShare = rows.map((e) => e.wwAnteil).filter((v) => v !== null && v >= 0 && v <= 100);
+    const etaVals = rows.map((e) => e.carnotEta).filter((v) => v !== null && v > 0);
     const avg = (values) => values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
     const card = (label, value, sub) =>
       '<div class="arch-kpi"><div class="arch-kpi-label">' + label + '</div>' +
@@ -3099,6 +3425,7 @@ class WpStatistikCard extends HTMLElement {
       card("Anlagen-Schnitt (Ø AZ)", fmtNum(avgAz, 2), validAz.length + " gültige AZ"),
       card("Energiegewichtet", fmtNum(weightedAz, 2), "Σ Wärme / Σ Strom"),
       card("Median &amp; Q20–80", fmtNum(median, 2), "Q20: " + fmtNum(q20, 2) + " · Q80: " + fmtNum(q80, 2)),
+      card("Ø Gütegrad <span style=\"text-transform:none;\">η</span>", etaVals.length ? fmtNum(avg(etaVals), 1) + " %" : "–", etaVals.length + " Carnot-berechenbar"),
       card("Ø Strom / m²", stromQm.length ? fmtNum(avg(stromQm), 1) + " kWh/m²" : "–", stromQm.length + " mit Wohnfläche"),
       card("Ø Wärme / m²", waermeQm.length ? fmtNum(avg(waermeQm), 1) + " kWh/m²" : "–", waermeQm.length + " mit Wohnfläche"),
       card("Ø WW-Anteil", wwShare.length ? fmtNum(avg(wwShare), 1) + " %" : "–", wwShare.length + " getrennt erfasst"),
@@ -3186,9 +3513,9 @@ class WpStatistikCard extends HTMLElement {
     ].join("");
 
     const plzText = this._archivePlzFilter ? " · Filter: " + this._archivePlzFilter : "";
-    return '<div class="arch-map-panel"><div class="arch-viz-head"><strong>🗺️ Anonyme DACH-PLZ-Karte</strong>' +
+    return '<div class="arch-map-panel"><div class="arch-viz-head"><strong>🗺️ DACH-PLZ-Karte</strong>' +
       '<span>' + mappedCount + ' von ' + entries.length + ' mit PLZ/Land · ' + groups.size + ' Regionen' + plzText + '</span></div>' +
-      '<div class="arch-map-wrap"><svg class="arch-map-svg" viewBox="0 0 420 430" role="img" aria-label="Anonyme DACH-PLZ-Verteilungskarte">' +
+      '<div class="arch-map-wrap"><svg class="arch-map-svg" viewBox="0 0 420 430" role="img" aria-label="DACH-PLZ-Verteilungskarte">' +
       svg + '</svg></div>' +
       '<div class="arch-map-footnote">Kreisgröße = Anzahl · Farbe = durchschnittliche AZ · Klick filtert die Region</div>' +
       (this._archivePlzFilter ? '<button type="button" class="arch-map-clear" data-arch-clear-plz>PLZ-Filter entfernen ✕</button>' : '') +
@@ -3209,7 +3536,7 @@ class WpStatistikCard extends HTMLElement {
     const myCount = this._archiveEntries.filter((e) => this._isOwnEntry(e)).length;
     const { periods, activeSel, filtered, mapEntries, compareRows, useTazRange } = this._getFilteredArchive();
     const selEntry = filtered.find((e) => e.id === this._selectedEntryId) || null;
-    const typeOptions = ["MAZ", "WAZ", "TAZ", "JAZ", "PAZ", "ALL"];
+    const typeOptions = ["MAZ", "WAZ", "TAZ", "JAZ", "PAZ", "GAZ", "ALL"];
 
     const detailBoxHtml = selEntry ? `
       <div class="arch-detail">
@@ -3218,7 +3545,7 @@ class WpStatistikCard extends HTMLElement {
           <button class="btn-link-sm" id="btn-close-detail">✕</button>
         </div>
         <div style="opacity:0.8;margin-top:2px;">
-          ${escapeHtml(selEntry.wpTyp)}${selEntry.kaeltemittel ? " · " + escapeHtml(selEntry.kaeltemittel) : ""}${selEntry.wpModell ? " · " + escapeHtml(selEntry.wpModell) : ""}${selEntry.wohngegend ? " · " + escapeHtml(selEntry.wohngegend) : ""}
+          ${escapeHtml(selEntry.wpTyp)}${selEntry.quelle ? " (" + escapeHtml(selEntry.quelle) + ")" : ""}${selEntry.kaeltemittel ? " · " + escapeHtml(selEntry.kaeltemittel) : ""}${selEntry.wpModell ? " · " + escapeHtml(selEntry.wpModell) : ""}${selEntry.wohngegend ? " · " + escapeHtml(selEntry.wohngegend) : ""}
         </div>
         <div style="margin-top:4px;">
           <strong>AZ ${fmtNum(selEntry.azGesamt, 2)}</strong>
@@ -3230,7 +3557,9 @@ class WpStatistikCard extends HTMLElement {
         </div>
         <div style="margin-top:2px;opacity:0.8;">
           Ø AT: ${fmtNum(selEntry.aussenTemp, 1)} °C
+          ${selEntry.quellTemp !== null ? ` · Quelle: ${fmtNum(selEntry.quellTemp, 1)} °C` : ""}
           ${selEntry.vlTemp !== null ? ` · VL/RL: ${fmtNum(selEntry.vlTemp, 1)}/${fmtNum(selEntry.rlTemp, 1)} °C` : ""}
+          ${selEntry.carnotEta !== null ? ` · η: ${fmtNum(selEntry.carnotEta, 1)} %` : ""}
           ${selEntry.raumTemp !== null ? ` · RT: ${fmtNum(selEntry.raumTemp, 1)} °C` : ""}
         </div>
         ${selEntry.kommentar ? `<div style="margin-top:4px;font-style:italic;">„${escapeHtml(selEntry.kommentar)}“</div>` : ""}
@@ -3372,7 +3701,7 @@ class WpStatistikCard extends HTMLElement {
 
       <div class="arch-viz-grid">
         <div class="arch-viz-panel">
-          <div class="arch-viz-head"><strong>📈 Data Explorer: AZ vs. Temperatur</strong></div>
+          <div class="arch-viz-head"><strong>📈 Data Explorer</strong></div>
           ${this._renderScatterSvg(filtered, isDarkTheme)}
         </div>
         ${this._renderDachMap(mapEntries, isDarkTheme)}
@@ -3383,6 +3712,7 @@ class WpStatistikCard extends HTMLElement {
   }
 
   _renderEditDrawer(d) {
+    const cfg = this._config || {};
     const ov = this._getOverrides();
     const valOf = (key, fallbackNum) => {
       if (Object.prototype.hasOwnProperty.call(ov, key)) return ov[key];
@@ -3397,7 +3727,7 @@ class WpStatistikCard extends HTMLElement {
         </div>
         <div class="edit-grid">
           <div class="field full">
-            <label>Zeitraum (${d.typ === "MAZ" ? "JJJJ-MM" : d.typ === "WAZ" ? "JJJJ-KWxx" : d.typ === "TAZ" ? "JJJJ-MM-TT" : d.typ === "PAZ" ? "JJJJ-MM-TT bis JJJJ-MM-TT" : "JJJJ"})</label>
+            <label>Zeitraum (${d.typ === "MAZ" ? "JJJJ-MM" : d.typ === "WAZ" ? "JJJJ-KWxx" : d.typ === "TAZ" ? "JJJJ-MM-TT" : d.typ === "PAZ" ? "JJJJ-MM-TT bis JJJJ-MM-TT" : d.typ === "GAZ" ? "seit MM/JJJJ" : "JJJJ"})</label>
             <input type="text" data-ov="zeitraum" value="${escapeHtml(ov.zeitraum ?? d.zeitraum)}" />
           </div>
           ${d.mode === "split" ? `
@@ -3435,6 +3765,11 @@ class WpStatistikCard extends HTMLElement {
             <label>Ø Raumtemp. (°C)</label>
             <input type="text" inputmode="decimal" data-ov="raum_temp" value="${escapeHtml(valOf("raum_temp", d.raumTemp))}" />
           </div>
+          ${(cfg.wp_typ === "SWWP" || cfg.wp_typ === "WWWP") ? `
+          <div class="field">
+            <label>Ø Quelltemp. (°C)</label>
+            <input type="text" inputmode="decimal" data-ov="quell_temp" value="${escapeHtml(valOf("quell_temp", d.quellTemp))}" />
+          </div>` : ""}
           <div class="field">
             <label>Ø Vorlauf (°C)</label>
             <input type="text" inputmode="decimal" data-ov="vl_temp" value="${escapeHtml(valOf("vl_temp", d.vlTemp))}" />
@@ -3741,6 +4076,11 @@ class WpStatistikCard extends HTMLElement {
         });
       });
 
+      const explorerY = this.shadowRoot.getElementById("arch-explorer-y");
+      if (explorerY) explorerY.addEventListener("change", () => {
+        this._archiveExplorerY = explorerY.value;
+        this._render();
+      });
       const explorerX = this.shadowRoot.getElementById("arch-explorer-x");
       if (explorerX) explorerX.addEventListener("change", () => {
         this._archiveExplorerX = explorerX.value;
@@ -4005,6 +4345,7 @@ class WpStatistikCardEditor extends HTMLElement {
       MAZ: ["Aktuell (Akt. Monat)", "Vorherig (Vormonat)"],
       JAZ: ["Aktuell (Akt. Jahr)", "Vorherig (Vorjahr)"],
       PAZ: ["Aktuell (Akt. Periode)", "Vorherig (Vorperiode)"],
+      GAZ: ["Aktuell (Seit IBN)", "Vorherig (optional)"],
     };
     const [currSlotLbl, prevSlotLbl] = slotLabels[this._sensorTab] || ["Aktuell", "Vorherig"];
 
@@ -4053,7 +4394,7 @@ class WpStatistikCardEditor extends HTMLElement {
         .field { display: flex; flex-direction: column; gap: 4px; }
         .field.full { grid-column: 1 / -1; }
         label { font-size: 12px; font-weight: 600; color: var(--secondary-text-color); }
-        input[type="text"], input[type="password"], input[type="number"], select {
+        input[type="text"], input[type="password"], input[type="number"], input[type="month"], select {
           width: 100%;
           box-sizing: border-box;
           padding: 8px 10px;
@@ -4170,11 +4511,11 @@ class WpStatistikCardEditor extends HTMLElement {
         <div class="grid">
           <div class="field">
             <label>Nickname (Pflichtfeld)</label>
-            <input type="text" data-root="nickname" value="${escapeHtml(cfg.nickname || "")}" placeholder="z. B. MaxMuster" />
+            <input type="text" data-root="nickname" value="${escapeHtml(cfg.nickname || "")}" placeholder="z. B. MeinNickname" />
           </div>
           <div class="field">
             <label>Region / PLZ (erste 2 Ziffern für PLZ-Karte)</label>
-            <input type="text" data-root="wohngegend" value="${escapeHtml(cfg.wohngegend || "")}" placeholder="z. B. Allgäu / 87xxx" />
+            <input type="text" data-root="wohngegend" value="${escapeHtml(cfg.wohngegend || "")}" placeholder="z. B. Musterregion / 12xxx" />
           </div>
           <div class="field full">
             <label>WP-Modell Vorauswahl (Presets mit Leistungsdaten)</label>
@@ -4198,9 +4539,20 @@ class WpStatistikCardEditor extends HTMLElement {
           </div>
           <div class="field">
             <label>WP-Typ</label>
-            <select data-root="wp_typ">
+            <select id="sel-wp-typ" data-root="wp_typ">
               ${WP_TYPEN.map((t) => `<option value="${t}" ${cfg.wp_typ === t ? "selected" : ""}>${t}</option>`).join("")}
             </select>
+          </div>
+          ${(cfg.wp_typ === "SWWP" || cfg.wp_typ === "WWWP") ? `
+          <div class="field">
+            <label>Wärmequelle (optional)</label>
+            <select data-root="quelle">
+              ${QUELLEN_LISTE.map((q) => `<option value="${escapeHtml(q)}" ${(cfg.quelle || "") === q ? "selected" : ""}>${q ? escapeHtml(q) : "— Keine Angabe —"}</option>`).join("")}
+            </select>
+          </div>` : ""}
+          <div class="field">
+            <label>Inbetriebnahme-Monat (für GAZ seit IBN)</label>
+            <input type="month" data-root="ibn_datum" value="${escapeHtml(cfg.ibn_datum || "")}" />
           </div>
           <div class="field">
             <label>Kältemittel (optional)</label>
@@ -4271,7 +4623,7 @@ class WpStatistikCardEditor extends HTMLElement {
 
         ${sensorMode === "base" ? `
           <div class="info-box">
-            <strong>Ohne eigene Helfer oder YAML:</strong> Wähle einmalig deine normalen <strong>Gesamtzähler (kWh)</strong> und Temperatursensoren aus. Die Karte berechnet <strong>TAZ, WAZ, MAZ, JAZ und PAZ</strong> – inklusive <em>Gestern, Vorwoche, Vormonat, Vorjahr, Min/Max AT</em> und Blättern in die Vergangenheit (◀ / ▶) – automatisch aus der Home-Assistant-Langzeitstatistik.
+            <strong>Ohne eigene Helfer oder YAML:</strong> Wähle einmalig deine normalen <strong>Gesamtzähler (kWh)</strong> und Temperatursensoren aus. Die Karte berechnet <strong>TAZ, WAZ, MAZ, JAZ, PAZ</strong> aus der Langzeitstatistik sowie <strong>GAZ (seit IBN)</strong> direkt aus den aktuellen Zählerständen.
           </div>
           <div class="grid sensor-grid">
             <div class="group-title">Getrennt: Heizen &amp; Warmwasser (Gesamtzähler)</div>
@@ -4441,31 +4793,62 @@ class WpStatistikCardEditor extends HTMLElement {
               <label class="switch-row">
                 <input type="checkbox" data-check="show_unconfigured_tabs" ${cfg.show_unconfigured_tabs ? "checked" : ""} />
                 <div>
-                  <strong>Alle 5 Tabs (TAZ/WAZ/MAZ/JAZ/PAZ) immer anzeigen</strong>
+                  <strong>Alle 6 Tabs (TAZ/WAZ/MAZ/JAZ/PAZ/GAZ) immer anzeigen</strong>
                   <div class="hint">Auch wenn für einzelne Zeiträume noch keine Sensoren zugeordnet wurden (z. B. für manuelle PAZ-Eingabe).</div>
                 </div>
               </label>
             </div>
           ` : ""}
           <div class="group-title">Lokaler Wärmepreis-Rechner (optional, bleibt privat)</div>
-          <div class="field">
-            ${hasNativePicker ? `
-              <ha-entity-picker
-                label="Strompreis-Sensor (ct oder €/kWh)"
-                data-entity-field="strompreis_entity"
-                data-entity-target="root"
-                value="${escapeHtml(cfg.strompreis_entity || "")}"
-                allow-custom-entity
-              ></ha-entity-picker>
-            ` : `
-              <label>Strompreis-Sensor (optional)</label>
-              <input type="text" list="ha-sensor-list" data-entity-input="strompreis_entity" data-entity-target="root" value="${escapeHtml(cfg.strompreis_entity || "")}" placeholder="sensor.strompreis" />
-            `}
+          <div class="field full">
+            <label>Stromkosten-Berechnung</label>
+            <div class="seg-row">
+              <button type="button" class="${cfg.strompreis_modus !== "mix" ? "active" : ""}" data-fmode="simple">Einfach (1 Strompreis)</button>
+              <button type="button" class="${cfg.strompreis_modus === "mix" ? "active" : ""}" data-fmode="mix">PV, Speicher &amp; Netz</button>
+            </div>
           </div>
-          <div class="field">
-            <label>oder fester Strompreis (ct oder €/kWh)</label>
-            <input type="text" inputmode="decimal" data-root="strompreis_fest" value="${escapeHtml(cfg.strompreis_fest || "")}" placeholder="z. B. 28,5 oder 0,285" />
-          </div>
+          ${cfg.strompreis_modus === "mix" ? `
+            <div class="field">
+              ${this._renderEntityField({ key: "strom_netz_entity", label: "Netzbezug WP (kWh, leer = Rest)" }, cfg.strom_netz_entity || "", hasNativePicker, "root")}
+            </div>
+            <div class="field">
+              <label>Netzstrompreis (ct oder €/kWh)</label>
+              <input type="text" inputmode="decimal" data-root="preis_netz" value="${escapeHtml(cfg.preis_netz || "")}" placeholder="z. B. 28,5" />
+            </div>
+            <div class="field">
+              ${this._renderEntityField({ key: "strom_pv_entity", label: "PV-Direktverbrauch WP (kWh)" }, cfg.strom_pv_entity || "", hasNativePicker, "root")}
+            </div>
+            <div class="field">
+              <label>PV-Kosten / ESV (ct/kWh)</label>
+              <input type="text" inputmode="decimal" data-root="preis_pv" value="${escapeHtml(cfg.preis_pv || "")}" placeholder="z. B. 7,5" />
+            </div>
+            <div class="field">
+              ${this._renderEntityField({ key: "strom_akku_entity", label: "Speicher-Anteil WP (kWh)" }, cfg.strom_akku_entity || "", hasNativePicker, "root")}
+            </div>
+            <div class="field">
+              <label>Speicher-Strompreis (ct/kWh)</label>
+              <input type="text" inputmode="decimal" data-root="preis_akku" value="${escapeHtml(cfg.preis_akku || "")}" placeholder="z. B. 9,5" />
+            </div>
+          ` : `
+            <div class="field">
+              ${hasNativePicker ? `
+                <ha-entity-picker
+                  label="Strompreis-Sensor (ct oder €/kWh)"
+                  data-entity-field="strompreis_entity"
+                  data-entity-target="root"
+                  value="${escapeHtml(cfg.strompreis_entity || "")}"
+                  allow-custom-entity
+                ></ha-entity-picker>
+              ` : `
+                <label>Strompreis-Sensor (optional)</label>
+                <input type="text" list="ha-sensor-list" data-entity-input="strompreis_entity" data-entity-target="root" value="${escapeHtml(cfg.strompreis_entity || "")}" placeholder="sensor.strompreis" />
+              `}
+            </div>
+            <div class="field">
+              <label>oder fester Strompreis (ct oder €/kWh)</label>
+              <input type="text" inputmode="decimal" data-root="strompreis_fest" value="${escapeHtml(cfg.strompreis_fest || "")}" placeholder="z. B. 28,5 oder 0,285" />
+            </div>
+          `}
           <div class="field">
             <label>Vergleichs-Brennstoff (optional)</label>
             <select id="sel-ref-brennstoff">
@@ -4473,11 +4856,35 @@ class WpStatistikCardEditor extends HTMLElement {
             </select>
           </div>
           <div class="field">
-            <label>Referenzpreis (ct/kWh)</label>
-            <input type="text" inputmode="decimal" data-root="referenz_preis" value="${escapeHtml(cfg.referenz_preis || "")}" placeholder="z. B. 11,0 (Gas) / 10,0 (Öl) / 7,0 (Pellets)" />
+            <label>Brennstoff-Einheit</label>
+            <select id="sel-ref-einheit" data-root="referenz_einheit">
+              ${((REFERENZ_BRENNSTOFFE.find((r) => r.value === cfg.referenz_brennstoff) || REFERENZ_BRENNSTOFFE[0]).units || []).map((u) => `<option value="${u.value}" ${(cfg.referenz_einheit || "ct_kwh") === u.value ? "selected" : ""}>${escapeHtml(u.label)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            ${hasNativePicker ? `
+              <ha-entity-picker
+                label="Brennstoffpreis-Sensor / Helfer (optional)"
+                data-entity-field="referenz_preis_entity"
+                data-entity-target="root"
+                value="${escapeHtml(cfg.referenz_preis_entity || "")}"
+                allow-custom-entity
+              ></ha-entity-picker>
+            ` : `
+              <label>Brennstoffpreis-Sensor (optional)</label>
+              <input type="text" list="ha-sensor-list" data-entity-input="referenz_preis_entity" data-entity-target="root" value="${escapeHtml(cfg.referenz_preis_entity || "")}" placeholder="input_number.heizoelpreis" />
+            `}
+          </div>
+          <div class="field">
+            <label>oder fester Brennstoffpreis</label>
+            <input type="text" inputmode="decimal" data-root="referenz_preis" value="${escapeHtml(cfg.referenz_preis || "")}" placeholder="z. B. 11,0 / 1,00 €/l / 336 €/t" />
+          </div>
+          <div class="field">
+            <label>Kessel-Nutzungsgrad η (%, optional)</label>
+            <input type="number" min="50" max="105" step="1" data-root-num="referenz_wirkungsgrad" value="${escapeHtml(cfg.referenz_wirkungsgrad ?? 100)}" placeholder="z. B. 90" />
           </div>
           <div class="field full">
-            <div class="hint">Werte unter 2 werden automatisch als €/kWh erkannt (z. B. 0,285 → 28,5 ct/kWh). Der Strompreis wird <strong>nicht</strong> im öffentlichen Archiv gespeichert, sondern nur lokal auf der Karte angezeigt und beim Klick auf 🌐 Web / PNG übergeben.</div>
+            <div class="hint">Werte unter 2 bei ct/kWh werden automatisch als €/kWh erkannt. Alle Preisangaben bleiben rein lokal auf deiner Karte und werden <strong>nicht</strong> ans öffentliche Archiv gesendet.</div>
           </div>
         </div>
       ` : ""}
@@ -4559,6 +4966,21 @@ class WpStatistikCardEditor extends HTMLElement {
       btn.addEventListener("click", () => this._setCardWidth(btn.dataset.cwidth));
     });
 
+    this.shadowRoot.querySelectorAll("[data-fmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._setRoot("strompreis_modus", btn.dataset.fmode);
+        this._render();
+      });
+    });
+
+    const wpTypSel = this.shadowRoot.getElementById("sel-wp-typ");
+    if (wpTypSel) {
+      wpTypSel.addEventListener("change", () => {
+        this._setRoot("wp_typ", wpTypSel.value);
+        this._render();
+      });
+    }
+
     this.shadowRoot.querySelectorAll("[data-root]").forEach((el) => {
       const ev = el.tagName === "SELECT" ? "change" : "input";
       el.addEventListener(ev, () => this._setRoot(el.dataset.root, el.value));
@@ -4568,7 +4990,10 @@ class WpStatistikCardEditor extends HTMLElement {
     });
 
     this.shadowRoot.querySelectorAll("[data-root-num]").forEach((el) => {
-      el.addEventListener("change", () => this._setRoot(el.dataset.rootNum, Number(el.value) || 5));
+      el.addEventListener("change", () => {
+        const defVal = el.dataset.rootNum === "referenz_wirkungsgrad" ? 100 : 5;
+        this._setRoot(el.dataset.rootNum, Number(el.value) || defVal);
+      });
     });
 
     this.shadowRoot.querySelectorAll("[data-check]").forEach((el) => {
@@ -4601,10 +5026,13 @@ class WpStatistikCardEditor extends HTMLElement {
       refSel.addEventListener("change", () => {
         const val = refSel.value;
         const obj = REFERENZ_BRENNSTOFFE.find((r) => r.value === val);
-        const next = { ...this._config, referenz_brennstoff: val };
-        if (obj && obj.defaultPreis && !String(next.referenz_preis || "").trim()) {
-          next.referenz_preis = obj.defaultPreis;
-        }
+        const firstUnit = obj?.units?.[0];
+        const next = {
+          ...this._config,
+          referenz_brennstoff: val,
+          referenz_einheit: firstUnit ? firstUnit.value : "ct_kwh",
+          referenz_preis: firstUnit ? firstUnit.defaultVal : "",
+        };
         this._config = next;
         this._emitConfig();
         this._render();
@@ -4670,7 +5098,7 @@ if (!window.customCards.some((c) => c.type === "wp-statistik-card")) {
   window.customCards.push({
     type: "wp-statistik-card",
     name: "WP-Statistik Community Card",
-    description: "TAZ/WAZ/MAZ/JAZ/PAZ aus Home Assistant Sensoren prüfen, vergleichen und per Klick ins Community-Archiv senden.",
+    description: "TAZ/WAZ/MAZ/JAZ/PAZ/GAZ aus Home Assistant Sensoren prüfen, vergleichen und per Klick ins Community-Archiv senden.",
     preview: true,
     documentationURL: DEFAULT_TOOL_URL,
   });
