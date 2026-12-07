@@ -1,5 +1,5 @@
 /**
- * WP-Statistik Community Card for Home Assistant (v1.5.0)
+ * WP-Statistik Community Card for Home Assistant (v1.5.1)
  * Passend zu WP-Statistik & Community-Archiv (https://allgaeuer-bua.github.io/wp-statistik/)
  *
  * Features:
@@ -18,7 +18,7 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.5.0";
+const WP_CARD_VERSION = "1.5.1";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const DEFAULT_MODELS_URL = "https://allgaeuer-bua.github.io/wp-statistik/wp-models.json";
@@ -240,6 +240,26 @@ const SENSOR_FIELDS = [
   { key: "abtauungen", label: "Abtauzyklen", group: "opt" },
   { key: "zeitraum_entity", label: "Zeitraum-Sensor (optional)", group: "meta" },
 ];
+
+const MIX_SENSOR_KEYS_TOTAL = [
+  { key: "strom_netz_entity", label: "Netzbezug WP (kWh, leer = Rest)" },
+  { key: "strom_pv_entity", label: "PV-Direktverbrauch WP (kWh)" },
+  { key: "strom_akku_entity", label: "Speicher-Anteil WP (kWh)" },
+];
+
+const MIX_SENSOR_KEYS_SPLIT = [
+  { key: "strom_netz_heizen_entity", label: "Netzbezug Heizen (kWh, leer = Rest)", group: "heizen" },
+  { key: "strom_pv_heizen_entity", label: "PV-Direkt Heizen (kWh)", group: "heizen" },
+  { key: "strom_akku_heizen_entity", label: "Speicher Heizen (kWh)", group: "heizen" },
+  { key: "strom_netz_ww_entity", label: "Netzbezug Warmwasser (kWh, leer = Rest)", group: "ww" },
+  { key: "strom_pv_ww_entity", label: "PV-Direkt Warmwasser (kWh)", group: "ww" },
+  { key: "strom_akku_ww_entity", label: "Speicher Warmwasser (kWh)", group: "ww" },
+  { key: "strom_netz_standby_entity", label: "Netzbezug Standby (kWh, optional)", group: "standby" },
+  { key: "strom_pv_standby_entity", label: "PV-Direkt Standby (kWh, optional)", group: "standby" },
+  { key: "strom_akku_standby_entity", label: "Speicher Standby (kWh, optional)", group: "standby" },
+];
+
+const ALL_MIX_SENSOR_KEYS = [...MIX_SENSOR_KEYS_TOTAL, ...MIX_SENSOR_KEYS_SPLIT].map((x) => x.key);
 
 const BASE_SENSOR_FIELDS = [
   { key: "strom_heizen", label: "Strom Heizen – Gesamtzähler (kWh)", group: "split", kind: "energy" },
@@ -868,11 +888,22 @@ class WpStatistikCard extends HTMLElement {
       wp_modell: "",
       kaeltemittel: "",
       strompreis_modus: "simple",
+      strompreis_aufteilung: "gesamt",
+      strom_mix_quelle: "auto",
       strompreis_entity: "",
       strompreis_fest: "",
       strom_netz_entity: "",
       strom_pv_entity: "",
       strom_akku_entity: "",
+      strom_netz_heizen_entity: "",
+      strom_pv_heizen_entity: "",
+      strom_akku_heizen_entity: "",
+      strom_netz_ww_entity: "",
+      strom_pv_ww_entity: "",
+      strom_akku_ww_entity: "",
+      strom_netz_standby_entity: "",
+      strom_pv_standby_entity: "",
+      strom_akku_standby_entity: "",
       preis_netz: "",
       preis_pv: "",
       preis_akku: "",
@@ -920,11 +951,22 @@ class WpStatistikCard extends HTMLElement {
       wp_preset_id: "",
       kaeltemittel: "",
       strompreis_modus: "simple",
+      strompreis_aufteilung: "gesamt",
+      strom_mix_quelle: "auto",
       strompreis_entity: "",
       strompreis_fest: "",
       strom_netz_entity: "",
       strom_pv_entity: "",
       strom_akku_entity: "",
+      strom_netz_heizen_entity: "",
+      strom_pv_heizen_entity: "",
+      strom_akku_heizen_entity: "",
+      strom_netz_ww_entity: "",
+      strom_pv_ww_entity: "",
+      strom_akku_ww_entity: "",
+      strom_netz_standby_entity: "",
+      strom_pv_standby_entity: "",
+      strom_akku_standby_entity: "",
       preis_netz: "",
       preis_pv: "",
       preis_akku: "",
@@ -962,7 +1004,7 @@ class WpStatistikCard extends HTMLElement {
     this._lastStateSignature = "";
     this._statsLoadedKey = "";
 
-    if (this._isBaseMode() && this._hass) {
+    if ((this._isBaseMode() || this._shouldUseMixStats()) && this._hass) {
       this._ensureBaseStatsLoaded(false);
     }
     if (this._isSideBySide() && !this._archiveLoaded && !this._archiveLoading) {
@@ -999,6 +1041,12 @@ class WpStatistikCard extends HTMLElement {
       return;
     }
 
+    if (this._shouldUseMixStats() && this._activeType !== "GAZ") {
+      const neededKey = this._getBaseStatsCacheKey();
+      if (neededKey && neededKey !== this._statsLoadedKey && !this._statsLoading) {
+        this._ensureBaseStatsLoaded(false);
+      }
+    }
     const sig = this._computeSensorSignature();
     if (sig !== this._lastStateSignature || !this._rendered) {
       this._lastStateSignature = sig;
@@ -1066,26 +1114,60 @@ class WpStatistikCard extends HTMLElement {
     return Object.keys(this._getConfiguredBaseSensors()).length > 0;
   }
 
+  _shouldUseMixStats() {
+    const cfg = this._config;
+    if (!cfg || cfg.strompreis_modus !== "mix") return false;
+    const src = cfg.strom_mix_quelle || "auto";
+    if (src === "state") return false;
+    if (src === "stats") return true;
+    return this._isBaseMode();
+  }
+
+  _getConfiguredMixSensors() {
+    const cfg = this._config || {};
+    if (cfg.strompreis_modus !== "mix") return {};
+    const list = cfg.strompreis_aufteilung === "getrennt" ? MIX_SENSOR_KEYS_SPLIT : MIX_SENSOR_KEYS_TOTAL;
+    const out = {};
+    for (const f of list) {
+      const val = cfg[f.key];
+      if (val && String(val).trim()) {
+        out[f.key] = String(val).trim();
+      }
+    }
+    return out;
+  }
+
   _getCurrentBaseWindow() {
+    const off = this._isBaseMode()
+      ? this._periodOffset
+      : (this._periodMode === "current" ? 0 : -1);
     return computePeriodWindow(
       this._activeType,
-      this._periodOffset,
+      off,
       this._config?.paz_start_month || 5,
       this._config?.ibn_datum || ""
     );
   }
 
   _getBaseStatsCacheKey() {
-    if (!this._isBaseMode()) return "";
-    const bs = this._getConfiguredBaseSensors();
-    const ids = Object.entries(bs).map(([k, v]) => `${k}=${v}`).sort().join(",");
-    if (!ids) return "";
+    const needBase = this._isBaseMode();
+    const needMix = this._shouldUseMixStats();
+    if (!needBase && !needMix) return "";
+    const bs = needBase ? this._getConfiguredBaseSensors() : {};
+    const ms = needMix ? this._getConfiguredMixSensors() : {};
+    const parts = [
+      ...Object.entries(bs).map(([k, v]) => `b:${k}=${v}`),
+      ...Object.entries(ms).map(([k, v]) => `m:${k}=${v}`),
+    ].sort();
+    if (parts.length === 0) return "";
     const win = this._getCurrentBaseWindow();
-    return `${this._activeType}|${win.zeitraum}|${win.granularity}|${ids}`;
+    return `${this._activeType}|${win.zeitraum}|${win.granularity}|${parts.join(",")}`;
   }
 
   async _ensureBaseStatsLoaded(force = false) {
-    if (!this._isBaseMode() || !this._hass) return;
+    const needBase = this._isBaseMode();
+    const needMix = this._shouldUseMixStats();
+    if ((!needBase && !needMix) || !this._hass) return;
     if (this._activeType === "GAZ") {
       this._statsLoading = false;
       this._statsError = null;
@@ -1093,8 +1175,9 @@ class WpStatistikCard extends HTMLElement {
       this._render();
       return;
     }
-    const bs = this._getConfiguredBaseSensors();
-    const uniqueIds = [...new Set(Object.values(bs))];
+    const bs = needBase ? this._getConfiguredBaseSensors() : {};
+    const ms = needMix ? this._getConfiguredMixSensors() : {};
+    const uniqueIds = [...new Set([...Object.values(bs), ...Object.values(ms)])];
     if (uniqueIds.length === 0) {
       this._statsData = null;
       this._statsLoadedKey = "";
@@ -1138,37 +1221,57 @@ class WpStatistikCard extends HTMLElement {
       const startMs = win.start.getTime() - 1000;
       const endMs = win.endExclusive.getTime() - 1;
       const parsed = {};
+      const parsedMix = {};
       const missingStats = [];
+      const missingMixStats = [];
 
-      for (const f of BASE_SENSOR_FIELDS) {
-        const entId = bs[f.key];
-        if (!entId) continue;
-        const st = this._hass.states?.[entId];
-        const rawRows = Array.isArray(rawStats?.[entId]) ? rawStats[entId] : [];
-        const rows = rawRows.filter((r) => {
-          if (typeof r.start !== "number") return true;
-          return r.start >= startMs && r.start <= endMs;
-        });
+      if (needBase) {
+        for (const f of BASE_SENSOR_FIELDS) {
+          const entId = bs[f.key];
+          if (!entId) continue;
+          const st = this._hass.states?.[entId];
+          const rawRows = Array.isArray(rawStats?.[entId]) ? rawStats[entId] : [];
+          const rows = rawRows.filter((r) => {
+            if (typeof r.start !== "number") return true;
+            return r.start >= startMs && r.start <= endMs;
+          });
 
-        if (rows.length === 0) {
-          missingStats.push({ key: f.key, label: f.label, entity: entId, kind: f.kind });
-          continue;
-        }
+          if (rows.length === 0) {
+            missingStats.push({ key: f.key, label: f.label, entity: entId, kind: f.kind });
+            continue;
+          }
 
-        if (f.kind === "energy" || f.kind === "counter") {
-          parsed[f.key] = extractCounterDelta(rows, st, win.isOngoing, f.kind === "energy");
-        } else if (f.kind === "temp_minmax") {
-          const ts = extractTempStats(rows);
-          parsed.aussen_temp = ts.mean;
-          parsed.min_at = ts.min;
-          parsed.max_at = ts.max;
-        } else if (f.kind === "temp") {
-          const ts = extractTempStats(rows);
-          parsed[f.key] = ts.mean;
+          if (f.kind === "energy" || f.kind === "counter") {
+            parsed[f.key] = extractCounterDelta(rows, st, win.isOngoing, f.kind === "energy");
+          } else if (f.kind === "temp_minmax") {
+            const ts = extractTempStats(rows);
+            parsed.aussen_temp = ts.mean;
+            parsed.min_at = ts.min;
+            parsed.max_at = ts.max;
+          } else if (f.kind === "temp") {
+            const ts = extractTempStats(rows);
+            parsed[f.key] = ts.mean;
+          }
         }
       }
 
-      const resultObj = { values: parsed, missingStats, window: win, loadedAt: Date.now() };
+      if (needMix) {
+        for (const [mixKey, entId] of Object.entries(ms)) {
+          const st = this._hass.states?.[entId];
+          const rawRows = Array.isArray(rawStats?.[entId]) ? rawStats[entId] : [];
+          const rows = rawRows.filter((r) => {
+            if (typeof r.start !== "number") return true;
+            return r.start >= startMs && r.start <= endMs;
+          });
+          if (rows.length === 0) {
+            missingMixStats.push({ key: mixKey, entity: entId });
+            continue;
+          }
+          parsedMix[mixKey] = extractCounterDelta(rows, st, win.isOngoing, true);
+        }
+      }
+
+      const resultObj = { values: parsed, mixValues: parsedMix, missingStats, missingMixStats, window: win, loadedAt: Date.now() };
       this._statsCache.set(cacheKey, { ts: Date.now(), parsed: resultObj });
       this._statsData = resultObj;
       this._statsError = null;
@@ -1259,11 +1362,13 @@ class WpStatistikCard extends HTMLElement {
         }
       }
     }
-    for (const extraKey of ["strompreis_entity", "strom_netz_entity", "strom_pv_entity", "strom_akku_entity", "referenz_preis_entity"]) {
+    for (const extraKey of ["strompreis_entity", "referenz_preis_entity", ...ALL_MIX_SENSOR_KEYS]) {
       const ent = this._config[extraKey];
       if (ent) {
         const st = this._hass.states[ent];
-        parts.push(`${extraKey}:${ent}=${st ? st.state : "MISSING"}`);
+        const lp = !this._shouldUseMixStats() && this._periodMode === "previous" && st?.attributes?.last_period !== undefined
+          ? `:lp=${st.attributes.last_period}` : "";
+        parts.push(`${extraKey}:${ent}=${st ? st.state : "MISSING"}${lp}`);
       }
     }
     return parts.join("|");
@@ -1598,19 +1703,79 @@ class WpStatistikCard extends HTMLElement {
     let mixDetails = null;
 
     if (cfg.strompreis_modus === "mix") {
-      const readKwhEnt = (entSpec) => {
+      const useMixStats = this._shouldUseMixStats();
+      const mixStatsVals = this._statsData?.mixValues || {};
+      const readMixKwh = (cfgKey) => {
+        const entSpec = cfg[cfgKey];
         if (!entSpec || !String(entSpec).trim()) return null;
-        const st = this._hass?.states?.[String(entSpec).trim()];
+        const entId = String(entSpec).trim();
+        if (useMixStats && typ !== "GAZ") {
+          if (Object.prototype.hasOwnProperty.call(mixStatsVals, cfgKey)) {
+            const v = mixStatsVals[cfgKey];
+            return v !== null && v !== undefined && Number.isFinite(v) ? Math.max(0, v) : null;
+          }
+          return null;
+        }
+        const st = this._hass?.states?.[entId];
         if (!st) return null;
-        const p = parseHaNumber(st.state);
+        const raw = (!useMixStats && this._periodMode === "previous" && st.attributes && st.attributes.last_period !== undefined)
+          ? st.attributes.last_period
+          : st.state;
+        const p = parseHaNumber(raw);
         return p.ok ? Math.max(0, p.value * getEnergyScaleFactor(st)) : null;
       };
-      const pvKwh = readKwhEnt(cfg.strom_pv_entity) || 0;
-      const akkuKwh = readKwhEnt(cfg.strom_akku_entity) || 0;
-      let netzKwh = readKwhEnt(cfg.strom_netz_entity);
-      if (netzKwh === null && stromGesamt > 0) {
-        netzKwh = Math.max(0, stromGesamt - pvKwh - akkuKwh);
+
+      const isSplitMix = cfg.strompreis_aufteilung === "getrennt";
+      let netzKwh = null, pvKwh = 0, akkuKwh = 0;
+      let splitBreakdown = null;
+
+      if (isSplitMix) {
+        const pvHz = readMixKwh("strom_pv_heizen_entity") || 0;
+        const pvWw = readMixKwh("strom_pv_ww_entity") || 0;
+        const pvSb = readMixKwh("strom_pv_standby_entity") || 0;
+        const akkuHz = readMixKwh("strom_akku_heizen_entity") || 0;
+        const akkuWw = readMixKwh("strom_akku_ww_entity") || 0;
+        const akkuSb = readMixKwh("strom_akku_standby_entity") || 0;
+
+        let netzHz = readMixKwh("strom_netz_heizen_entity");
+        let netzWw = readMixKwh("strom_netz_ww_entity");
+        let netzSb = readMixKwh("strom_netz_standby_entity");
+
+        const hasAnyExplicitNetz = netzHz !== null || netzWw !== null || netzSb !== null;
+        if (!hasAnyExplicitNetz && mode === "split") {
+          if (stromHeizen !== null && stromHeizen > 0) netzHz = Math.max(0, stromHeizen - pvHz - akkuHz);
+          if (stromWW !== null && stromWW > 0) netzWw = Math.max(0, stromWW - pvWw - akkuWw);
+        } else {
+          if (netzHz === null && stromHeizen !== null && stromHeizen > 0 && !cfg.strom_netz_heizen_entity) {
+            netzHz = Math.max(0, stromHeizen - pvHz - akkuHz);
+          }
+          if (netzWw === null && stromWW !== null && stromWW > 0 && !cfg.strom_netz_ww_entity) {
+            netzWw = Math.max(0, stromWW - pvWw - akkuWw);
+          }
+        }
+
+        pvKwh = pvHz + pvWw + pvSb;
+        akkuKwh = akkuHz + akkuWw + akkuSb;
+        if (netzHz !== null || netzWw !== null || netzSb !== null) {
+          netzKwh = (netzHz || 0) + (netzWw || 0) + (netzSb || 0);
+        } else if (stromGesamt > 0) {
+          netzKwh = Math.max(0, stromGesamt - pvKwh - akkuKwh);
+        }
+
+        splitBreakdown = {
+          netzHz: netzHz || 0, pvHz, akkuHz,
+          netzWw: netzWw || 0, pvWw, akkuWw,
+          netzSb: netzSb || 0, pvSb, akkuSb,
+        };
+      } else {
+        pvKwh = readMixKwh("strom_pv_entity") || 0;
+        akkuKwh = readMixKwh("strom_akku_entity") || 0;
+        netzKwh = readMixKwh("strom_netz_entity");
+        if (netzKwh === null && stromGesamt > 0) {
+          netzKwh = Math.max(0, stromGesamt - pvKwh - akkuKwh);
+        }
       }
+
       const sumKwh = (netzKwh || 0) + pvKwh + akkuKwh;
       const pNetz = parseElectricityPriceCt(cfg.preis_netz, "", true);
       const pPv = parseElectricityPriceCt(cfg.preis_pv, "", true);
@@ -1627,13 +1792,20 @@ class WpStatistikCard extends HTMLElement {
           mixGridSavingEur = Math.max(0, (sumKwh * pNetz) / 100 - stromkostenEur);
         }
         mixDetails = {
+          split: isSplitMix,
           netzKwh: netzKwh || 0,
           pvKwh,
           akkuKwh,
+          sumKwh,
           pNetz,
           pPv,
           pAkku,
+          breakdown: splitBreakdown,
         };
+      }
+      if (useMixStats && typ !== "GAZ" && this._statsData?.missingMixStats?.length > 0) {
+        const names = this._statsData.missingMixStats.map((m) => m.entity).join(", ");
+        warnings.push(`Keine HA-Langzeitstatistik für Mix-Sensor(en): ${names}`);
       }
     }
 
@@ -1654,7 +1826,9 @@ class WpStatistikCard extends HTMLElement {
       }
     }
 
-    const waermepreisCt = strompreisCt !== null && azGesamt > 0 ? strompreisCt / azGesamt : null;
+    const waermepreisCt = (strompreisSource === "mix" && stromkostenEur !== null && waermeGesamt > 0)
+      ? (stromkostenEur * 100) / waermeGesamt
+      : (strompreisCt !== null && azGesamt > 0 ? strompreisCt / azGesamt : null);
 
     let rawRefPreis = cfg.referenz_preis;
     if (cfg.referenz_preis_entity && String(cfg.referenz_preis_entity).trim()) {
@@ -1807,9 +1981,23 @@ class WpStatistikCard extends HTMLElement {
     if (cfg.kaeltemittel) params.set("kaeltemittel", cfg.kaeltemittel);
     if (d.mixDetails) {
       params.set("fuelMode", "mix");
-      params.set("stromNetz", String(roundNum(d.mixDetails.netzKwh, 1)));
-      if (d.mixDetails.pvKwh > 0) params.set("stromPv", String(roundNum(d.mixDetails.pvKwh, 1)));
-      if (d.mixDetails.akkuKwh > 0) params.set("stromAkku", String(roundNum(d.mixDetails.akkuKwh, 1)));
+      if (d.mixDetails.split && d.mixDetails.breakdown) {
+        const b = d.mixDetails.breakdown;
+        params.set("fuelSplit", "1");
+        if (b.netzHz > 0) params.set("stromNetzHz", String(roundNum(b.netzHz, 1)));
+        if (b.pvHz > 0) params.set("stromPvHz", String(roundNum(b.pvHz, 1)));
+        if (b.akkuHz > 0) params.set("stromAkkuHz", String(roundNum(b.akkuHz, 1)));
+        if (b.netzWw > 0) params.set("stromNetzWw", String(roundNum(b.netzWw, 1)));
+        if (b.pvWw > 0) params.set("stromPvWw", String(roundNum(b.pvWw, 1)));
+        if (b.akkuWw > 0) params.set("stromAkkuWw", String(roundNum(b.akkuWw, 1)));
+        if (b.netzSb > 0) params.set("stromNetzSb", String(roundNum(b.netzSb, 1)));
+        if (b.pvSb > 0) params.set("stromPvSb", String(roundNum(b.pvSb, 1)));
+        if (b.akkuSb > 0) params.set("stromAkkuSb", String(roundNum(b.akkuSb, 1)));
+      } else {
+        params.set("stromNetz", String(roundNum(d.mixDetails.netzKwh, 1)));
+        if (d.mixDetails.pvKwh > 0) params.set("stromPv", String(roundNum(d.mixDetails.pvKwh, 1)));
+        if (d.mixDetails.akkuKwh > 0) params.set("stromAkku", String(roundNum(d.mixDetails.akkuKwh, 1)));
+      }
       if (d.mixDetails.pNetz !== null) params.set("preisNetz", String(roundNum(d.mixDetails.pNetz, 1)));
       if (d.mixDetails.pPv !== null) params.set("preisPv", String(roundNum(d.mixDetails.pPv, 1)));
       if (d.mixDetails.pAkku !== null) params.set("preisAkku", String(roundNum(d.mixDetails.pAkku, 1)));
@@ -3275,7 +3463,7 @@ class WpStatistikCard extends HTMLElement {
               <button class="${isCurrActive ? "active" : ""}" data-pmode="current">${currLbl}</button>
             </div>
           `}
-          ${d.isBase ? `<button class="step-btn" id="btn-stats-refresh" title="Werte neu abrufen">${this._statsLoading ? "…" : "↻"}</button>` : ""}
+          ${(d.isBase || this._shouldUseMixStats()) ? `<button class="step-btn" id="btn-stats-refresh" title="Werte neu abrufen">${this._statsLoading ? "…" : "↻"}</button>` : ""}
         </div>
       </div>
 
@@ -3837,7 +4025,7 @@ class WpStatistikCard extends HTMLElement {
           this._activeType = btn.dataset.tab;
           this._confirmStep = false;
           this._feedback = null;
-          if (this._isBaseMode()) {
+          if (this._isBaseMode() || this._shouldUseMixStats()) {
             this._periodOffset = this._periodMode === "current" ? 0 : -1;
             this._ensureBaseStatsLoaded(false);
           } else {
@@ -3852,7 +4040,7 @@ class WpStatistikCard extends HTMLElement {
           this._periodMode = btn.dataset.pmode;
           this._confirmStep = false;
           this._feedback = null;
-          if (this._isBaseMode()) {
+          if (this._isBaseMode() || this._shouldUseMixStats()) {
             this._periodOffset = this._periodMode === "current" ? 0 : -1;
             this._ensureBaseStatsLoaded(false);
           } else {
@@ -4808,27 +4996,45 @@ class WpStatistikCardEditor extends HTMLElement {
             </div>
           </div>
           ${cfg.strompreis_modus === "mix" ? `
-            <div class="field">
-              ${this._renderEntityField({ key: "strom_netz_entity", label: "Netzbezug WP (kWh, leer = Rest)" }, cfg.strom_netz_entity || "", hasNativePicker, "root")}
+            <div class="field full">
+              <label>Aufteilung der PV-/Speicher-/Netz-Sensoren</label>
+              <div class="seg-row">
+                <button type="button" class="${cfg.strompreis_aufteilung !== "getrennt" ? "active" : ""}" data-fsplit="gesamt">Gesamt (3 Sensoren)</button>
+                <button type="button" class="${cfg.strompreis_aufteilung === "getrennt" ? "active" : ""}" data-fsplit="getrennt">Getrennt (Heizen / WW / Standby)</button>
+              </div>
+            </div>
+            <div class="field full">
+              <label>Auswertung der Mix-Sensoren</label>
+              <div class="seg-row">
+                <button type="button" class="${(cfg.strom_mix_quelle || "auto") === "auto" ? "active" : ""}" data-fsrc="auto">Auto</button>
+                <button type="button" class="${cfg.strom_mix_quelle === "stats" ? "active" : ""}" data-fsrc="stats">Langzeitstatistik (Integral)</button>
+                <button type="button" class="${cfg.strom_mix_quelle === "state" ? "active" : ""}" data-fsrc="state">Direkt / Verbrauchszähler</button>
+              </div>
+              <div class="hint">Bei <strong>Langzeitstatistik</strong> (oder <em>Auto</em> im Basis-Modus) genügen deine fortlaufenden Integralsensoren – TAZ/WAZ/MAZ/JAZ/PAZ &amp; GAZ werden automatisch berechnet.</div>
             </div>
             <div class="field">
               <label>Netzstrompreis (ct oder €/kWh)</label>
               <input type="text" inputmode="decimal" data-root="preis_netz" value="${escapeHtml(cfg.preis_netz || "")}" placeholder="z. B. 28,5" />
             </div>
             <div class="field">
-              ${this._renderEntityField({ key: "strom_pv_entity", label: "PV-Direktverbrauch WP (kWh)" }, cfg.strom_pv_entity || "", hasNativePicker, "root")}
-            </div>
-            <div class="field">
               <label>PV-Kosten / ESV (ct/kWh)</label>
               <input type="text" inputmode="decimal" data-root="preis_pv" value="${escapeHtml(cfg.preis_pv || "")}" placeholder="z. B. 7,5" />
             </div>
-            <div class="field">
-              ${this._renderEntityField({ key: "strom_akku_entity", label: "Speicher-Anteil WP (kWh)" }, cfg.strom_akku_entity || "", hasNativePicker, "root")}
-            </div>
-            <div class="field">
+            <div class="field full">
               <label>Speicher-Strompreis (ct/kWh)</label>
               <input type="text" inputmode="decimal" data-root="preis_akku" value="${escapeHtml(cfg.preis_akku || "")}" placeholder="z. B. 9,5" />
             </div>
+            ${cfg.strompreis_aufteilung === "getrennt" ? `
+              <div class="group-title">Heizen – Stromquellen (kWh)</div>
+              ${MIX_SENSOR_KEYS_SPLIT.filter((f) => f.group === "heizen").map((f) => this._renderEntityField(f, cfg[f.key] || "", hasNativePicker, "root", true)).join("")}
+              <div class="group-title">Warmwasser – Stromquellen (kWh)</div>
+              ${MIX_SENSOR_KEYS_SPLIT.filter((f) => f.group === "ww").map((f) => this._renderEntityField(f, cfg[f.key] || "", hasNativePicker, "root", true)).join("")}
+              <div class="group-title">Standby – Stromquellen (kWh, optional)</div>
+              ${MIX_SENSOR_KEYS_SPLIT.filter((f) => f.group === "standby").map((f) => this._renderEntityField(f, cfg[f.key] || "", hasNativePicker, "root", true)).join("")}
+            ` : `
+              <div class="group-title">Gesamt – Stromquellen (kWh)</div>
+              ${MIX_SENSOR_KEYS_TOTAL.map((f) => this._renderEntityField(f, cfg[f.key] || "", hasNativePicker, "root", true)).join("")}
+            `}
           ` : `
             <div class="field">
               ${hasNativePicker ? `
@@ -4893,14 +5099,15 @@ class WpStatistikCardEditor extends HTMLElement {
     this._bindEditorEvents(hasNativePicker);
   }
 
-  _renderEntityField(f, val, hasNativePicker, target) {
+  _renderEntityField(f, val, hasNativePicker, target, fullWidth = false) {
     const cleanVal = String(val || "").trim();
+    const cls = fullWidth ? "field full" : "field";
     const previewHtml = cleanVal
       ? `<div class="entity-id-preview" data-preview-for="${target}:${f.key}">Entity: ${escapeHtml(cleanVal)}</div>`
       : `<div class="entity-id-preview empty" data-preview-for="${target}:${f.key}">Kein Sensor gewählt</div>`;
     if (hasNativePicker) {
       return `
-        <div class="field">
+        <div class="${cls}">
           <ha-entity-picker
             label="${escapeHtml(f.label)}"
             data-entity-field="${f.key}"
@@ -4913,7 +5120,7 @@ class WpStatistikCardEditor extends HTMLElement {
       `;
     }
     return `
-      <div class="field">
+      <div class="${cls}">
         <label>${escapeHtml(f.label)}</label>
         <input type="text" list="ha-sensor-list" data-entity-input="${f.key}" data-entity-target="${target}" value="${escapeHtml(cleanVal)}" placeholder="sensor.…" />
         ${previewHtml}
@@ -4969,6 +5176,20 @@ class WpStatistikCardEditor extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-fmode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         this._setRoot("strompreis_modus", btn.dataset.fmode);
+        this._render();
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-fsplit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._setRoot("strompreis_aufteilung", btn.dataset.fsplit);
+        this._render();
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-fsrc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._setRoot("strom_mix_quelle", btn.dataset.fsrc);
         this._render();
       });
     });
