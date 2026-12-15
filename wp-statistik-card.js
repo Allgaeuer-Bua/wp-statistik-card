@@ -1,5 +1,5 @@
 /**
- * WP-Statistik Community Card for Home Assistant (v1.5.3)
+ * WP-Statistik Community Card for Home Assistant (v1.5.4)
  * Passend zu WP-Statistik & Community-Archiv (https://allgaeuer-bua.github.io/wp-statistik/)
  *
  * Features:
@@ -18,7 +18,7 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.5.3";
+const WP_CARD_VERSION = "1.5.4";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const DEFAULT_MODELS_URL = "https://allgaeuer-bua.github.io/wp-statistik/wp-models.json";
@@ -537,6 +537,32 @@ function formatPeriodDisplay(typ, zeitraum, shortForm = false) {
 
 // ---- HA-Langzeitstatistik-Auswertung ----
 
+const REPORT_CATEGORIES = [
+  "Sensoren / falsche Werte",
+  "Anzeige / Layout",
+  "Archiv / Senden",
+  "Wunsch / Idee",
+  "Sonstiges",
+];
+
+const ENERGY_FIELD_KEYS = new Set([
+  "strom_heizen", "waerme_heizen", "strom_ww", "waerme_ww", "strom_gesamt", "waerme_gesamt",
+]);
+
+function isPowerSensorState(entityState) {
+  if (!entityState) return false;
+  const u = String(entityState.attributes?.unit_of_measurement || "").trim().toLowerCase();
+  const dc = String(entityState.attributes?.device_class || "").trim().toLowerCase();
+  if (dc === "power") return true;
+  return ["w", "kw", "mw", "watt", "kilowatt", "megawatt"].includes(u);
+}
+
+function fmtShortDateMs(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return "";
+  const d = new Date(ms);
+  return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.`;
+}
+
 function getEnergyScaleFactor(entityState) {
   const u = String(entityState?.attributes?.unit_of_measurement || "").trim().toLowerCase();
   if (u === "wh") return 0.001;
@@ -544,8 +570,10 @@ function getEnergyScaleFactor(entityState) {
   return 1;
 }
 
-function extractCounterDelta(rows, entityState, isOngoingPeriod, isEnergy = true) {
-  if (!Array.isArray(rows) || rows.length === 0) return null;
+function extractCounterDelta(rows, entityState, isOngoingPeriod, isEnergy = true, prevRow = null) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { value: null, glitchFixed: false };
+  }
 
   let hasChange = false;
   let sumChange = 0;
@@ -568,7 +596,56 @@ function extractCounterDelta(rows, entityState, isOngoingPeriod, isEnergy = true
     }
   }
 
-  if (delta === null) return null;
+  if (delta === null) {
+    return { value: null, glitchFixed: false };
+  }
+
+  // Ausreisser-Schutz gegen alte HA-Recorder-Reset-Spruenge (z. B. kurzes Absacken bei ebusd-Neustart)
+  let glitchFixed = false;
+  let rawDeltaBeforeFix = delta;
+
+  const stateSeries = [];
+  if (prevRow && typeof prevRow.state === "number" && Number.isFinite(prevRow.state)) {
+    stateSeries.push(prevRow.state);
+  }
+  for (const r of rows) {
+    if (typeof r.state === "number" && Number.isFinite(r.state)) {
+      stateSeries.push(r.state);
+    }
+  }
+
+  let hadTrueZeroReset = false;
+  for (let i = 1; i < stateSeries.length; i++) {
+    const prevS = stateSeries[i - 1];
+    const curS = stateSeries[i];
+    if (prevS > 10 && curS >= 0 && curS < prevS * 0.1 && curS < 5) {
+      hadTrueZeroReset = true;
+      break;
+    }
+  }
+
+  if (!hadTrueZeroReset && stateSeries.length >= 2) {
+    const hasPrevBaseline = Boolean(prevRow && typeof prevRow.state === "number" && Number.isFinite(prevRow.state));
+    const firstState = stateSeries[0];
+    const lastState = stateSeries[stateSeries.length - 1];
+    if (lastState >= firstState) {
+      let stateDelta = lastState - firstState;
+      if (!hasPrevBaseline) {
+        const firstChg = (typeof rows[0]?.change === "number" && Number.isFinite(rows[0].change)) ? rows[0].change : 0;
+        if (firstChg > 0 && firstChg <= Math.max(stateDelta * 0.5 + 15, 25)) {
+          stateDelta += firstChg;
+        }
+      }
+      const threshold = hasPrevBaseline
+        ? Math.max(stateDelta * 1.5 + 10, stateDelta + 15)
+        : Math.max(stateDelta * 2.0 + 25, stateDelta + 30);
+      if (delta > threshold) {
+        rawDeltaBeforeFix = delta;
+        delta = stateDelta;
+        glitchFixed = true;
+      }
+    }
+  }
 
   // Laufende unvollstaendige Stunde bei aktuellem Zeitraum ergaenzen (nur bei total_increasing)
   if (isOngoingPeriod && entityState && entityState.attributes?.state_class === "total_increasing") {
@@ -589,7 +666,11 @@ function extractCounterDelta(rows, entityState, isOngoingPeriod, isEnergy = true
   }
 
   const scale = isEnergy ? getEnergyScaleFactor(entityState) : 1;
-  return Math.max(0, delta * scale);
+  return {
+    value: Math.max(0, delta * scale),
+    glitchFixed,
+    rawValue: glitchFixed ? Math.max(0, rawDeltaBeforeFix * scale) : null,
+  };
 }
 
 function extractTempStats(rows) {
@@ -728,6 +809,15 @@ class WpStatistikCard extends HTMLElement {
     this._confirmTimer = null;
     this._sending = false;
     this._feedback = null;
+
+    // Problem-Melden-State
+    this._reportOpen = false;
+    this._reportCategory = REPORT_CATEGORIES[0];
+    this._reportMessage = "";
+    this._reportContact = "";
+    this._reportIncludeDiag = true;
+    this._reportSending = false;
+    this._reportFeedback = null;
 
     // HA Langzeitstatistik-State (fuer Basis-Sensoren-Modus)
     this._statsCache = new Map();
@@ -1026,9 +1116,11 @@ class WpStatistikCard extends HTMLElement {
     this._render();
 
     try {
+      const lookbackMs = win.granularity === "hour" ? 2 * 3600 * 1000 : 2 * 86400 * 1000;
+      const queryStart = new Date(win.start.getTime() - lookbackMs);
       const rawStats = await this._hass.callWS({
         type: "recorder/statistics_during_period",
-        start_time: win.start.toISOString(),
+        start_time: queryStart.toISOString(),
         end_time: win.queryEnd.toISOString(),
         statistic_ids: uniqueIds,
         period: win.granularity,
@@ -1040,6 +1132,7 @@ class WpStatistikCard extends HTMLElement {
       const startMs = win.start.getTime() - 1000;
       const endMs = win.endExclusive.getTime() - 1;
       const parsed = {};
+      const meta = {};
       const missingStats = [];
 
       for (const f of BASE_SENSOR_FIELDS) {
@@ -1047,6 +1140,8 @@ class WpStatistikCard extends HTMLElement {
         if (!entId) continue;
         const st = this._hass.states?.[entId];
         const rawRows = Array.isArray(rawStats?.[entId]) ? rawStats[entId] : [];
+        const preRows = rawRows.filter((r) => typeof r.start === "number" && r.start < startMs);
+        const prevRow = preRows.length > 0 ? preRows[preRows.length - 1] : null;
         const rows = rawRows.filter((r) => {
           if (typeof r.start !== "number") return true;
           return r.start >= startMs && r.start <= endMs;
@@ -1058,7 +1153,19 @@ class WpStatistikCard extends HTMLElement {
         }
 
         if (f.kind === "energy" || f.kind === "counter") {
-          parsed[f.key] = extractCounterDelta(rows, st, win.isOngoing, f.kind === "energy");
+          const res = extractCounterDelta(rows, st, win.isOngoing, f.kind === "energy", prevRow);
+          parsed[f.key] = res.value;
+          meta[f.key] = {
+            entity: entId,
+            label: f.label,
+            kind: f.kind,
+            bucketCount: rows.length,
+            firstStart: rows[0]?.start ?? null,
+            lastEnd: rows[rows.length - 1]?.end ?? null,
+            glitchFixed: res.glitchFixed,
+            rawValue: res.rawValue,
+            correctedValue: res.value,
+          };
         } else if (f.kind === "temp_minmax") {
           const ts = extractTempStats(rows);
           parsed.aussen_temp = ts.mean;
@@ -1070,7 +1177,7 @@ class WpStatistikCard extends HTMLElement {
         }
       }
 
-      const resultObj = { values: parsed, missingStats, window: win, loadedAt: Date.now() };
+      const resultObj = { values: parsed, meta, missingStats, window: win, loadedAt: Date.now() };
       this._statsCache.set(cacheKey, { ts: Date.now(), parsed: resultObj });
       this._statsData = resultObj;
       this._statsError = null;
@@ -1436,16 +1543,79 @@ class WpStatistikCard extends HTMLElement {
       waermeGesamt = addUmwelt(wgRaw, sg);
     }
 
-    if (isBase && typ !== "GAZ" && this._statsData?.missingStats?.length > 0) {
-      const missingEnergy = this._statsData.missingStats.filter((m) => m.kind === "energy");
-      const missingOpt = this._statsData.missingStats.filter((m) => m.kind !== "energy");
-      if (missingEnergy.length > 0 && (stromGesamt === null || waermeGesamt === null)) {
+    // Leistungssensor-Pruefung (W / kW statt kWh)
+    const energyCheckDefs = [
+      ["strom_heizen", "Strom Heizen"],
+      ["waerme_heizen", "Wärme Heizen"],
+      ["strom_ww", "Strom Warmwasser"],
+      ["waerme_ww", "Wärme Warmwasser"],
+      ["strom_gesamt", "Strom Gesamt"],
+      ["waerme_gesamt", "Wärme Gesamt"],
+    ];
+    for (const [fKey, fLabel] of energyCheckDefs) {
+      const entSpec = isBase
+        ? cfg.base_sensors?.[fKey]
+        : (usePreviousBranch ? (ppc[fKey] || pc[fKey]) : pc[fKey]);
+      if (!entSpec || !String(entSpec).trim()) continue;
+      const baseEnt = String(entSpec).split("::")[0].trim();
+      const st = this._hass?.states?.[baseEnt];
+      if (isPowerSensorState(st)) {
+        const unitTxt = st?.attributes?.unit_of_measurement || "W/kW";
         blockingErrors.push(
-          `Keine HA-Langzeitstatistik für ${missingEnergy.map((m) => m.entity).join(", ")} in diesem Zeitraum (state_class: total_increasing prüfen oder anderen Zeitraum wählen).`
+          `Leistungssensor statt Energiezähler bei ${fLabel} (${baseEnt}, Einheit: ${unitTxt}). Bitte einen fortlaufenden Energie-Zähler in kWh auswählen.`
         );
       }
-      for (const m of missingOpt) {
-        warnings.push(`Keine Statistik für ${m.entity} in diesem Zeitraum – wird ausgelassen.`);
+    }
+
+    if (isBase && typ !== "GAZ" && this._statsData) {
+      if (this._statsData.missingStats?.length > 0) {
+        const missingEnergy = this._statsData.missingStats.filter((m) => m.kind === "energy");
+        const missingOpt = this._statsData.missingStats.filter((m) => m.kind !== "energy");
+        if (missingEnergy.length > 0 && (stromGesamt === null || waermeGesamt === null)) {
+          blockingErrors.push(
+            `Keine HA-Langzeitstatistik für ${missingEnergy.map((m) => m.entity).join(", ")} in diesem Zeitraum (state_class: total_increasing prüfen oder anderen Zeitraum wählen).`
+          );
+        }
+        for (const m of missingOpt) {
+          warnings.push(`Keine Statistik für ${m.entity} in diesem Zeitraum – wird ausgelassen.`);
+        }
+      }
+
+      // Ausreisser-Schutz-Hinweis (wenn Recorder-Reset-Spruenge automatisch bereinigt wurden)
+      const statsMeta = this._statsData.meta || {};
+      for (const [mKey, mInfo] of Object.entries(statsMeta)) {
+        if (mInfo && mInfo.glitchFixed) {
+          const dec = mInfo.kind === "counter" ? 0 : 1;
+          const shortLbl = mKey === "takte" ? "Takte"
+            : (mKey === "abtauungen" ? "Abtauungen" : (mInfo.label?.split("–")[0]?.trim() || mKey));
+          warnings.push(
+            `Ausreißer-Schutz (${shortLbl}): HA-Recorder-Sprung (${fmtNum(mInfo.rawValue, dec)}) automatisch auf Zählerdifferenz (${fmtNum(mInfo.correctedValue, dec)}) korrigiert.`
+          );
+        }
+      }
+
+      // Luecken-Warnung bei ungleicher Datenabdeckung zwischen Strom und Waerme
+      const gran = this._statsData.window?.granularity || "day";
+      const pairChecks = mode === "split"
+        ? [["strom_heizen", "waerme_heizen", "Heizen"], ["strom_ww", "waerme_ww", "Warmwasser"]]
+        : [["strom_gesamt", "waerme_gesamt", "Gesamt"]];
+      for (const [sKey, wKey, areaLbl] of pairChecks) {
+        const sm = statsMeta[sKey];
+        const wm = statsMeta[wKey];
+        if (!sm || !wm || !sm.bucketCount || !wm.bucketCount) continue;
+        const minC = Math.min(sm.bucketCount, wm.bucketCount);
+        const maxC = Math.max(sm.bucketCount, wm.bucketCount);
+        const diff = maxC - minC;
+        const minDiffReq = gran === "hour" ? 3 : 2;
+        if (diff >= minDiffReq && (minC / maxC) < 0.85) {
+          const unitWord = gran === "hour" ? "Std." : "Tage";
+          const sFrom = sm.firstStart ? ` (ab ${fmtShortDateMs(sm.firstStart)})` : "";
+          const wFrom = wm.firstStart ? ` (ab ${fmtShortDateMs(wm.firstStart)})` : "";
+          warnings.push(
+            `Lücken-Warnung (${areaLbl}): Strom deckt ${sm.bucketCount} ${unitWord}${sFrom} ab, Wärme ${wm.bucketCount} ${unitWord}${wFrom} – die Arbeitszahl kann dadurch verzerrt sein.`
+          );
+          break;
+        }
       }
     }
 
@@ -1710,6 +1880,125 @@ class WpStatistikCard extends HTMLElement {
       this._sending = false;
       this._render();
     }
+  }
+
+  _buildDiagnostics(d) {
+    const cfg = this._config || {};
+    const lines = [
+      `Version: v${WP_CARD_VERSION} (HA-Card)`,
+      `Modus: ${cfg.sensor_mode || "base"} | Layout: ${cfg.layout_mode || "tabs"} | Breite: ${getEffectiveCardWidth(cfg)}`,
+      `Zeitraum: ${d?.typ || this._activeType} (${d?.zeitraum || "–"}) | Slot: ${this._periodMode} (Offset ${this._periodOffset})`,
+      `WP-Typ: ${cfg.wp_typ || "LWWP"} | Umweltertrag-Modus: ${cfg.umweltertrag_modus ? "ja" : "nein"}`,
+    ];
+    if (d) {
+      lines.push(`Werte: Strom=${fmtNum(d.stromGesamt, 1)} kWh | Wärme=${fmtNum(d.waermeGesamt, 1)} kWh | AZ=${fmtNum(d.azGesamt, 2)}`);
+      if (d.blockingErrors?.length) lines.push(`Sperren: ${d.blockingErrors.join(" ; ")}`);
+      if (d.warnings?.length) lines.push(`Warnungen: ${d.warnings.join(" ; ")}`);
+    }
+    if (this._statsError) lines.push(`Stats-Fehler: ${this._statsError}`);
+    if (this._isBaseMode()) {
+      const bs = this._getConfiguredBaseSensors();
+      const sensorSummary = Object.entries(bs).map(([k, entId]) => {
+        const st = this._hass?.states?.[entId];
+        const u = st?.attributes?.unit_of_measurement || "?";
+        const sc = st?.attributes?.state_class || "?";
+        const dc = st?.attributes?.device_class || "?";
+        return `${k}: ${u} (${sc}, ${dc})`;
+      });
+      if (sensorSummary.length) lines.push(`Basis-Sensoren: ${sensorSummary.join(" | ")}`);
+    }
+    return lines.join("\n");
+  }
+
+  async _handleSendReport(d) {
+    if (this._reportSending) return;
+    const msg = String(this._reportMessage || "").trim();
+    if (msg.length < 5) {
+      this._reportFeedback = { type: "warn", text: "Bitte beschreibe das Problem kurz (mindestens 5 Zeichen)." };
+      this._render();
+      return;
+    }
+
+    this._reportSending = true;
+    this._reportFeedback = { type: "info", text: "Sende Meldung …" };
+    this._render();
+
+    try {
+      const cfg = this._config || {};
+      const apiUrl = cfg.api_url || DEFAULT_API_URL;
+      const payload = {
+        action: "feedback",
+        source: "HA-Card",
+        version: WP_CARD_VERSION,
+        category: this._reportCategory || REPORT_CATEGORIES[0],
+        nickname: String(cfg.nickname || "").trim(),
+        contact: String(this._reportContact || "").trim(),
+        message: msg,
+        diagnostics: this._reportIncludeDiag ? this._buildDiagnostics(d) : "",
+      };
+
+      const res = await fetch(apiUrl, {
+        method: "POST",
+        redirect: "follow",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload),
+      });
+      const txt = await res.text();
+      let json = null;
+      try { json = JSON.parse(txt); } catch (_) {}
+
+      if (res.ok && json && json.status === "ok") {
+        this._reportMessage = "";
+        this._reportFeedback = { type: "ok", text: "Vielen Dank! Deine Meldung wurde erfolgreich übermittelt." };
+      } else {
+        throw new Error(json?.message || `HTTP ${res.status}`);
+      }
+    } catch (err) {
+      this._reportFeedback = { type: "err", text: `Meldung fehlgeschlagen: ${err.message || err}` };
+    } finally {
+      this._reportSending = false;
+      this._render();
+    }
+  }
+
+  _renderReportDrawer() {
+    const cfg = this._config || {};
+    const contactVal = this._reportContact || cfg.nickname || "";
+    return `
+      <div class="report-drawer">
+        <div class="report-head">
+          <strong>🐛 Problem oder Feedback melden</strong>
+          <button type="button" class="btn-link-sm" id="btn-report-close">Schließen ✕</button>
+        </div>
+        <div class="edit-grid">
+          <div class="field">
+            <label>Kategorie</label>
+            <select id="rep-cat">
+              ${REPORT_CATEGORIES.map((c) => `<option value="${escapeHtml(c)}" ${this._reportCategory === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label>Foren-Name / Kontakt (optional)</label>
+            <input type="text" id="rep-contact" value="${escapeHtml(contactVal)}" placeholder="z. B. Nickname im Forum" />
+          </div>
+          <div class="field full">
+            <label>Was stimmt nicht oder was wünschst du dir?</label>
+            <textarea id="rep-msg" rows="3" placeholder="Kurz beschreiben, z. B. falscher Wert bei Takten, Darstellung auf Handy …">${escapeHtml(this._reportMessage)}</textarea>
+          </div>
+        </div>
+        <label class="report-chk">
+          <input type="checkbox" id="rep-diag" ${this._reportIncludeDiag ? "checked" : ""} />
+          <span>Technische Diagnosedaten anhängen (Version, Modus, Sensoreinheiten, Warnungen – <strong>ohne PIN</strong>)</span>
+        </label>
+        ${this._reportFeedback ? `<div class="alert ${this._reportFeedback.type}" style="margin:6px 0 8px;">${escapeHtml(this._reportFeedback.text)}</div>` : ""}
+        <div class="actions" style="margin-top:8px;">
+          <button type="button" class="btn-primary" id="btn-report-send" ${this._reportSending ? "disabled" : ""}>
+            ${this._reportSending ? "Wird gesendet …" : "📨 Meldung absenden"}
+          </button>
+          <button type="button" class="btn-secondary" id="btn-report-cancel">Abbrechen</button>
+        </div>
+      </div>
+    `;
   }
 
   // ---- Archiv-Logik ----
@@ -2286,6 +2575,48 @@ class WpStatistikCard extends HTMLElement {
           line-height: 1;
         }
         .theme-btn:hover { border-color: var(--primary-color, #2563eb); }
+        .theme-btn.active {
+          border-color: var(--primary-color, #2563eb);
+          background: ${t.selBg};
+        }
+        .report-drawer {
+          padding: 11px 12px;
+          margin-bottom: 12px;
+          border-radius: 10px;
+          background: ${t.surface};
+          border: 1.5px solid var(--primary-color, #2563eb);
+        }
+        .report-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          margin-bottom: 8px;
+          font-size: 12.5px;
+        }
+        .report-drawer select, .report-drawer textarea {
+          padding: 6px 8px;
+          border-radius: 6px;
+          border: 1px solid ${t.borderStrong};
+          background: ${t.inputBg};
+          color: ${t.text};
+          font-size: 12.5px;
+          font-family: inherit;
+          width: 100%;
+          box-sizing: border-box;
+        }
+        .report-drawer textarea { resize: vertical; }
+        .report-chk {
+          display: flex;
+          align-items: flex-start;
+          gap: 7px;
+          font-size: 11px;
+          color: ${t.textMuted};
+          line-height: 1.35;
+          cursor: pointer;
+          margin-top: 2px;
+        }
+        .report-chk input { margin-top: 2px; accent-color: var(--primary-color, #2563eb); }
         .logo-badge {
           width: 28px;
           height: 28px;
@@ -2935,6 +3266,9 @@ class WpStatistikCard extends HTMLElement {
             </div>
           </div>
           <div class="header-right">
+            <button class="theme-btn ${this._reportOpen ? "active" : ""}" id="btn-report-toggle" title="Problem oder Fehler melden">
+              🐛
+            </button>
             <button class="theme-btn" id="btn-theme-toggle" title="${isDarkTheme ? "Auf helles Design umschalten" : "Auf dunkles Design umschalten"}">
               ${isDarkTheme ? "☀️" : "🌙"}
             </button>
@@ -2948,6 +3282,8 @@ class WpStatistikCard extends HTMLElement {
             ` : `<span class="info-chip">${escapeHtml(cfg.wp_typ || "LWWP")}</span>`)}
           </div>
         </div>
+
+        ${this._reportOpen ? this._renderReportDrawer() : ""}
 
         ${sideBySide ? `
           <div class="split-layout">
@@ -3590,6 +3926,32 @@ class WpStatistikCard extends HTMLElement {
     const themeBtn = this.shadowRoot.getElementById("btn-theme-toggle");
     if (themeBtn) themeBtn.addEventListener("click", () => this._toggleTheme());
 
+    const repToggle = this.shadowRoot.getElementById("btn-report-toggle");
+    if (repToggle) {
+      repToggle.addEventListener("click", () => {
+        this._reportOpen = !this._reportOpen;
+        this._reportFeedback = null;
+        this._render();
+      });
+    }
+    if (this._reportOpen) {
+      const closeRep = () => { this._reportOpen = false; this._reportFeedback = null; this._render(); };
+      const btnClose = this.shadowRoot.getElementById("btn-report-close");
+      const btnCancel = this.shadowRoot.getElementById("btn-report-cancel");
+      if (btnClose) btnClose.addEventListener("click", closeRep);
+      if (btnCancel) btnCancel.addEventListener("click", closeRep);
+      const catEl = this.shadowRoot.getElementById("rep-cat");
+      if (catEl) catEl.addEventListener("change", () => { this._reportCategory = catEl.value; });
+      const conEl = this.shadowRoot.getElementById("rep-contact");
+      if (conEl) conEl.addEventListener("input", () => { this._reportContact = conEl.value; });
+      const msgEl = this.shadowRoot.getElementById("rep-msg");
+      if (msgEl) msgEl.addEventListener("input", () => { this._reportMessage = msgEl.value; });
+      const diagEl = this.shadowRoot.getElementById("rep-diag");
+      if (diagEl) diagEl.addEventListener("change", () => { this._reportIncludeDiag = diagEl.checked; });
+      const sendRep = this.shadowRoot.getElementById("btn-report-send");
+      if (sendRep) sendRep.addEventListener("click", () => this._handleSendReport(d || this._collectData()));
+    }
+
     this.shadowRoot.querySelectorAll("[data-view]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextView = btn.dataset.view;
@@ -4165,6 +4527,17 @@ class WpStatistikCardEditor extends HTMLElement {
           opacity: 0.65;
           font-family: inherit;
         }
+        .entity-power-warn {
+          font-size: 11px;
+          font-weight: 700;
+          color: #b91c1c;
+          background: rgba(220, 38, 38, 0.1);
+          border: 1px solid rgba(220, 38, 38, 0.35);
+          border-radius: 6px;
+          padding: 4px 7px;
+          margin-top: 3px;
+          line-height: 1.35;
+        }
         .field { display: flex; flex-direction: column; gap: 4px; }
         .field.full { grid-column: 1 / -1; }
         label { font-size: 12px; font-weight: 600; color: var(--secondary-text-color); }
@@ -4580,12 +4953,23 @@ class WpStatistikCardEditor extends HTMLElement {
     this._bindEditorEvents(hasNativePicker);
   }
 
+  _getPowerWarnText(fieldKey, entitySpec) {
+    if (!ENERGY_FIELD_KEYS.has(fieldKey) || !entitySpec) return "";
+    const baseEnt = String(entitySpec).split("::")[0].trim();
+    const st = this._hass?.states?.[baseEnt];
+    if (!isPowerSensorState(st)) return "";
+    const u = st?.attributes?.unit_of_measurement || "W/kW";
+    return `⚠️ Achtung: Das ist ein Leistungssensor (${u})! Für Energie-Felder bitte einen fortlaufenden kWh-Gesamtzähler wählen.`;
+  }
+
   _renderEntityField(f, val, hasNativePicker, target, fullWidth = false) {
     const cleanVal = String(val || "").trim();
     const cls = fullWidth ? "field full" : "field";
     const previewHtml = cleanVal
       ? `<div class="entity-id-preview" data-preview-for="${target}:${f.key}">Entity: ${escapeHtml(cleanVal)}</div>`
       : `<div class="entity-id-preview empty" data-preview-for="${target}:${f.key}">Kein Sensor gewählt</div>`;
+    const warnTxt = this._getPowerWarnText(f.key, cleanVal);
+    const warnHtml = `<div class="entity-power-warn" data-pwarn-for="${target}:${f.key}" style="display:${warnTxt ? "block" : "none"};">${escapeHtml(warnTxt)}</div>`;
     if (hasNativePicker) {
       return `
         <div class="${cls}">
@@ -4597,6 +4981,7 @@ class WpStatistikCardEditor extends HTMLElement {
             allow-custom-entity
           ></ha-entity-picker>
           ${previewHtml}
+          ${warnHtml}
         </div>
       `;
     }
@@ -4605,6 +4990,7 @@ class WpStatistikCardEditor extends HTMLElement {
         <label>${escapeHtml(f.label)}</label>
         <input type="text" list="ha-sensor-list" data-entity-input="${f.key}" data-entity-target="${target}" value="${escapeHtml(cleanVal)}" placeholder="sensor.…" />
         ${previewHtml}
+        ${warnHtml}
       </div>
     `;
   }
@@ -4722,6 +5108,12 @@ class WpStatistikCardEditor extends HTMLElement {
             const cVal = String(val || "").trim();
             prevEl.textContent = cVal ? `Entity: ${cVal}` : "Kein Sensor gewählt";
             prevEl.classList.toggle("empty", !cVal);
+          }
+          const warnEl = this.shadowRoot.querySelector(`[data-pwarn-for="${tgt}:${fld}"]`);
+          if (warnEl) {
+            const wTxt = this._getPowerWarnText(fld, val);
+            warnEl.textContent = wTxt;
+            warnEl.style.display = wTxt ? "block" : "none";
           }
           if (tgt === "root") {
             this._setRoot(fld, val);
