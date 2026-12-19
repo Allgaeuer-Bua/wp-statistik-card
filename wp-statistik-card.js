@@ -1,5 +1,5 @@
 /**
- * WP-Statistik Community Card for Home Assistant (v1.5.4)
+ * WP-Statistik Community Card for Home Assistant (v1.6.2)
  * Passend zu WP-Statistik & Community-Archiv (https://allgaeuer-bua.github.io/wp-statistik/)
  *
  * Features:
@@ -18,7 +18,7 @@
  * - Vollständiger Home Assistant Visual-Editor (kein YAML erforderlich)
  */
 
-const WP_CARD_VERSION = "1.5.4";
+const WP_CARD_VERSION = "1.6.2";
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxtO2_vKIAWossNfT6zdp_YQBHUEYar7o39sYO7LpUaxTKEpoU11QDQrb4IhcvmziY/exec";
 const DEFAULT_TOOL_URL = "https://allgaeuer-bua.github.io/wp-statistik/";
 const DEFAULT_MODELS_URL = "https://allgaeuer-bua.github.io/wp-statistik/wp-models.json";
@@ -35,7 +35,7 @@ const QUELLEN_LISTE = [
   "Grundwasser / Brunnen",
   "Eisspeicher / Sonstige Quelle",
 ];
-const FALLBACK_WP_MODELS = [{"id":"vaillant_arotherm_plus_35_81","brand":"Vaillant","model":"aroTHERM plus VWL 35/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.3,"modMinKw":1.6,"modMaxKw":4.3},{"id":"vaillant_arotherm_plus_55_81","brand":"Vaillant","model":"aroTHERM plus VWL 55/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.6,"modMinKw":2.0,"modMaxKw":5.6},{"id":"vaillant_arotherm_plus_75_81","brand":"Vaillant","model":"aroTHERM plus VWL 75/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.9,"modMinKw":2.2,"modMaxKw":7.0},{"id":"vaillant_arotherm_plus_105_81","brand":"Vaillant","model":"aroTHERM plus VWL 105/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.6,"modMinKw":2.8,"modMaxKw":10.6},{"id":"vaillant_arotherm_plus_125_81","brand":"Vaillant","model":"aroTHERM plus VWL 125/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.1,"modMinKw":3.0,"modMaxKw":12.1},{"id":"vaillant_arotherm_plus_35_6","brand":"Vaillant","model":"aroTHERM plus VWL 35/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":3.5,"modMinKw":1.6,"modMaxKw":4.0},{"id":"vaillant_arotherm_plus_55_6","brand":"Vaillant","model":"aroTHERM plus VWL 55/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.4,"modMinKw":2.1,"modMaxKw":5.5},{"id":"vaillant_arotherm_plus_75_6","brand":"Vaillant","model":"aroTHERM plus VWL 75/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.4,"modMaxKw":7.0},{"id":"vaillant_arotherm_plus_105_6","brand":"Vaillant","model":"aroTHERM plus VWL 105/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"vaillant_arotherm_plus_125_6","brand":"Vaillant","model":"aroTHERM plus VWL 125/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.1,"modMinKw":3.3,"modMaxKw":12.1},{"id":"vaillant_arotherm_pro_55_71","brand":"Vaillant","model":"aroTHERM pro VWL 55/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.8,"modMinKw":1.6,"modMaxKw":4.8},{"id":"vaillant_arotherm_pro_75_71","brand":"Vaillant","model":"aroTHERM pro VWL 75/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.4,"modMinKw":1.8,"modMaxKw":6.4},{"id":"vaillant_arotherm_pro_115_71","brand":"Vaillant","model":"aroTHERM pro VWL 115/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":11.1,"modMinKw":2.6,"modMaxKw":11.1},{"id":"vaillant_arotherm_perform_155_81","brand":"Vaillant","model":"aroTHERM perform VWL 155/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":15.5,"modMinKw":4.0,"modMaxKw":15.5},{"id":"vaillant_arotherm_perform_205_81","brand":"Vaillant","model":"aroTHERM perform VWL 205/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":19.1,"modMinKw":4.5,"modMaxKw":20.5},{"id":"vaillant_arotherm_split_plus_35_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 35/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":3.5,"modMinKw":1.5,"modMaxKw":3.6},{"id":"vaillant_arotherm_split_plus_55_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 55/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":4.9,"modMinKw":1.8,"modMaxKw":4.9},{"id":"vaillant_arotherm_split_plus_75_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 75/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":6.4,"modMinKw":2.1,"modMaxKw":6.4},{"id":"vaillant_arotherm_split_35_5","brand":"Vaillant","model":"aroTHERM Split VWL 35/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":3.6,"modMinKw":1.6,"modMaxKw":3.6},{"id":"vaillant_arotherm_split_55_5","brand":"Vaillant","model":"aroTHERM Split VWL 55/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":4.9,"modMinKw":1.9,"modMaxKw":4.9},{"id":"vaillant_arotherm_split_75_5","brand":"Vaillant","model":"aroTHERM Split VWL 75/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":6.7,"modMinKw":2.2,"modMaxKw":6.7},{"id":"vaillant_arotherm_split_105_5","brand":"Vaillant","model":"aroTHERM Split VWL 105/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":10.2,"modMinKw":3.0,"modMaxKw":10.2},{"id":"vaillant_arotherm_split_125_5","brand":"Vaillant","model":"aroTHERM Split VWL 125/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":11.9,"modMinKw":3.2,"modMaxKw":11.9},{"id":"vaillant_geocompact_5","brand":"Vaillant","model":"geoCOMPACT exclusive 5 kW","wpTyp":"SWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.5,"modMaxKw":5.0},{"id":"vaillant_flexotherm_57_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 57/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":5.3,"modMinKw":null,"modMaxKw":null},{"id":"vaillant_flexotherm_87_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 87/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":8.8,"modMinKw":null,"modMaxKw":null},{"id":"vaillant_flexotherm_117_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 117/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":11.2,"modMinKw":null,"modMaxKw":null},{"id":"panasonic_j_5","brand":"Panasonic","model":"Aquarea J-Serie 5 kW (WH-MDC05J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_j_7","brand":"Panasonic","model":"Aquarea J-Serie 7 kW (WH-MDC07J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_j_9","brand":"Panasonic","model":"Aquarea J-Serie 9 kW (WH-MDC09J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_k_5","brand":"Panasonic","model":"Aquarea K-Serie 5 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_k_7","brand":"Panasonic","model":"Aquarea K-Serie 7 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_k_9","brand":"Panasonic","model":"Aquarea K-Serie 9 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_l_5","brand":"Panasonic","model":"Aquarea L-Serie 5 kW (WH-WDG05LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_l_7","brand":"Panasonic","model":"Aquarea L-Serie 7 kW (WH-WDG07LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_l_9","brand":"Panasonic","model":"Aquarea L-Serie 9 kW (WH-WDG09LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_m_9","brand":"Panasonic","model":"Aquarea M-Serie 9 kW (T-CAP)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.8,"modMaxKw":9.0},{"id":"panasonic_m_12","brand":"Panasonic","model":"Aquarea M-Serie 12 kW (T-CAP)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.2,"modMaxKw":12.0},{"id":"lambda_eu08l","brand":"Lambda","model":"EU08L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.5},{"id":"lambda_eu10l","brand":"Lambda","model":"EU10L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.2,"modMaxKw":10.5},{"id":"lambda_eu13l","brand":"Lambda","model":"EU13L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":13.0,"modMinKw":2.9,"modMaxKw":13.5},{"id":"lambda_eu15l","brand":"Lambda","model":"EU15L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":15.0,"modMinKw":3.2,"modMaxKw":15.5},{"id":"lambda_eu20l","brand":"Lambda","model":"EU20L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":20.0,"modMinKw":4.5,"modMaxKw":20.0},{"id":"wolf_cha_07","brand":"Wolf","model":"CHA-07/400V","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":1.6,"modMaxKw":6.8},{"id":"wolf_cha_10","brand":"Wolf","model":"CHA-10/400V","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.2,"modMaxKw":9.8},{"id":"wolf_cha_16_20","brand":"Wolf","model":"CHA-16/20","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":4.0,"modMaxKw":16.6},{"id":"viessmann_250a_a08","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A08)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.1,"modMaxKw":8.0},{"id":"viessmann_250a_a10","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A10)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.6,"modMaxKw":9.7},{"id":"viessmann_250a_a13","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A13)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":13.0,"modMinKw":2.6,"modMaxKw":13.4},{"id":"viessmann_250a_a16","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A16)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.6,"modMaxKw":14.9},{"id":"bosch_5800i_4","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 4 (WLW186i-4)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.0,"modMinKw":1.5,"modMaxKw":4.5},{"id":"bosch_5800i_5","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 5 (WLW186i-5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.7,"modMaxKw":5.5},{"id":"bosch_5800i_7","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 7 (WLW186i-7)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"bosch_5800i_10","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 10 (WLW186i-10)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.8,"modMaxKw":10.0},{"id":"bosch_5800i_12","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 12 (WLW186i-12)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.1,"modMaxKw":12.0},{"id":"daikin_a3_mt_8","brand":"Daikin","model":"Altherma 3 H MT (8 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":8.0,"modMinKw":2.4,"modMaxKw":8.0},{"id":"daikin_a3_mt_10","brand":"Daikin","model":"Altherma 3 H MT (10 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":10.0,"modMinKw":2.7,"modMaxKw":10.0},{"id":"daikin_a3_ht_14","brand":"Daikin","model":"Altherma 3 H HT (14 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":14.0,"modMinKw":3.5,"modMaxKw":14.0},{"id":"daikin_a4_8","brand":"Daikin","model":"Altherma 4 H (8 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0},{"id":"daikin_a4_10","brand":"Daikin","model":"Altherma 4 H (10 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.4,"modMaxKw":10.0},{"id":"daikin_a4_12","brand":"Daikin","model":"Altherma 4 H (12 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.8,"modMaxKw":12.0},{"id":"midea_arctic_4","brand":"Midea","model":"M-Thermal Arctic 4 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.0,"modMinKw":1.6,"modMaxKw":4.3},{"id":"midea_arctic_6","brand":"Midea","model":"M-Thermal Arctic 6 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.0,"modMinKw":1.9,"modMaxKw":6.3},{"id":"midea_arctic_8","brand":"Midea","model":"M-Thermal Arctic 8 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.3,"modMaxKw":8.4},{"id":"midea_arctic_10","brand":"Midea","model":"M-Thermal Arctic 10 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.7,"modMaxKw":10.0},{"id":"midea_arctic_12","brand":"Midea","model":"M-Thermal Arctic 12 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.2,"modMaxKw":12.1},{"id":"midea_arctic_14","brand":"Midea","model":"M-Thermal Arctic 14 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":14.0,"modMinKw":3.6,"modMaxKw":14.5},{"id":"midea_arctic_16","brand":"Midea","model":"M-Thermal Arctic 16 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":4.0,"modMaxKw":16.0},{"id":"midea_nature_8","brand":"Midea","model":"M-Thermal Nature 8 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.2,"modMaxKw":8.5},{"id":"midea_nature_12","brand":"Midea","model":"M-Thermal Nature 12 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"midea_nature_16","brand":"Midea","model":"M-Thermal Nature 16 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.8,"modMaxKw":16.0},{"id":"midea_split_8","brand":"Midea","model":"M-Thermal Split 8 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":8.0,"modMinKw":2.4,"modMaxKw":8.2},{"id":"midea_split_10","brand":"Midea","model":"M-Thermal Split 10 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":10.0,"modMinKw":2.8,"modMaxKw":10.0},{"id":"nibe_s2125_8","brand":"NIBE","model":"S2125-8","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":1.8,"modMaxKw":6.6},{"id":"nibe_s2125_12","brand":"NIBE","model":"S2125-12","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.4,"modMaxKw":9.5},{"id":"nibe_f2120_12","brand":"NIBE","model":"F2120-8 / 12","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":10.0,"modMinKw":2.5,"modMaxKw":10.0},{"id":"nibe_s1155_6","brand":"NIBE","model":"S1155-6 / S1255-6 (Sole)","wpTyp":"SWWP","kaeltemittel":"R407C","nennKw":6.0,"modMinKw":1.5,"modMaxKw":6.0},{"id":"nibe_s1155_12","brand":"NIBE","model":"S1155-12 / S1255-12 (Sole)","wpTyp":"SWWP","kaeltemittel":"R407C","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"nibe_s1156_8","brand":"NIBE","model":"S1156-8 / S1256-8 (Sole)","wpTyp":"SWWP","kaeltemittel":"R454B","nennKw":8.0,"modMinKw":1.5,"modMaxKw":8.0},{"id":"stiebel_wpla_05","brand":"Stiebel Eltron","model":"WPL-A 05 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":5.0,"modMinKw":1.9,"modMaxKw":5.3},{"id":"stiebel_wpla_07","brand":"Stiebel Eltron","model":"WPL-A 07 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":7.0,"modMinKw":2.1,"modMaxKw":7.0},{"id":"stiebel_wpla_10","brand":"Stiebel Eltron","model":"WPL-A 10 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":10.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"stiebel_wpla_13","brand":"Stiebel Eltron","model":"WPL-A 13 HK 400 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":13.0,"modMinKw":3.6,"modMaxKw":13.0},{"id":"lg_therma_v_7","brand":"LG","model":"Therma V R290 Monobloc 7 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"lg_therma_v_9","brand":"LG","model":"Therma V R290 Monobloc 9 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"lg_therma_v_12","brand":"LG","model":"Therma V R290 Monobloc 12 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.8,"modMaxKw":12.0},{"id":"lg_therma_v_14","brand":"LG","model":"Therma V R290 Monobloc 14 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":14.0,"modMinKw":3.2,"modMaxKw":14.0},{"id":"lg_therma_v_16","brand":"LG","model":"Therma V R290 Monobloc 16 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.6,"modMaxKw":16.0},{"id":"samsung_ehs_5","brand":"Samsung","model":"EHS Mono R290 5 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.7,"modMaxKw":5.0},{"id":"samsung_ehs_8","brand":"Samsung","model":"EHS Mono R290 8 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.2,"modMaxKw":8.0},{"id":"samsung_ehs_12","brand":"Samsung","model":"EHS Mono R290 12 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"samsung_ehs_16","brand":"Samsung","model":"EHS Mono R290 16 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.8,"modMaxKw":16.0},{"id":"ovum_ac208p","brand":"Ovum","model":"AC208P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":1.8,"modMaxKw":8.0},{"id":"ovum_ac312p","brand":"Ovum","model":"AC312P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.5,"modMaxKw":12.0},{"id":"ovum_ac417p","brand":"Ovum","model":"AC417P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":17.0,"modMinKw":3.5,"modMaxKw":17.0},{"id":"weishaupt_wab_8","brand":"Weishaupt","model":"Aeroblock WAB 8","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0},{"id":"weishaupt_wab_11","brand":"Weishaupt","model":"Aeroblock WAB 11","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":11.0,"modMinKw":2.8,"modMaxKw":11.0},{"id":"weishaupt_wbb_12","brand":"Weishaupt","model":"Biblock WBB 12","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":12.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"weishaupt_wgb_8","brand":"Weishaupt","model":"Geoblock WGB 8 (Sole)","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0}];
+const FALLBACK_WP_MODELS = [{"id":"vaillant_arotherm_plus_35_81","brand":"Vaillant","model":"aroTHERM plus VWL 35/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.3,"modMinKw":1.6,"modMaxKw":4.3},{"id":"vaillant_arotherm_plus_55_81","brand":"Vaillant","model":"aroTHERM plus VWL 55/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.6,"modMinKw":2.0,"modMaxKw":5.6},{"id":"vaillant_arotherm_plus_75_81","brand":"Vaillant","model":"aroTHERM plus VWL 75/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.9,"modMinKw":2.2,"modMaxKw":7.0},{"id":"vaillant_arotherm_plus_105_81","brand":"Vaillant","model":"aroTHERM plus VWL 105/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.6,"modMinKw":2.8,"modMaxKw":10.6},{"id":"vaillant_arotherm_plus_125_81","brand":"Vaillant","model":"aroTHERM plus VWL 125/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.1,"modMinKw":3.0,"modMaxKw":12.1},{"id":"vaillant_arotherm_plus_35_6","brand":"Vaillant","model":"aroTHERM plus VWL 35/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":3.5,"modMinKw":1.6,"modMaxKw":4.0},{"id":"vaillant_arotherm_plus_55_6","brand":"Vaillant","model":"aroTHERM plus VWL 55/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.4,"modMinKw":2.1,"modMaxKw":5.5},{"id":"vaillant_arotherm_plus_75_6","brand":"Vaillant","model":"aroTHERM plus VWL 75/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.4,"modMaxKw":7.0},{"id":"vaillant_arotherm_plus_105_6","brand":"Vaillant","model":"aroTHERM plus VWL 105/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"vaillant_arotherm_plus_125_6","brand":"Vaillant","model":"aroTHERM plus VWL 125/6","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.1,"modMinKw":3.3,"modMaxKw":12.1},{"id":"vaillant_arotherm_pro_55_71","brand":"Vaillant","model":"aroTHERM pro VWL 55/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.8,"modMinKw":1.6,"modMaxKw":4.8},{"id":"vaillant_arotherm_pro_75_71","brand":"Vaillant","model":"aroTHERM pro VWL 75/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.4,"modMinKw":1.8,"modMaxKw":6.4},{"id":"vaillant_arotherm_pro_115_71","brand":"Vaillant","model":"aroTHERM pro VWL 115/7.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":11.1,"modMinKw":2.6,"modMaxKw":11.1},{"id":"vaillant_arotherm_perform_155_81","brand":"Vaillant","model":"aroTHERM perform VWL 155/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":15.5,"modMinKw":4.0,"modMaxKw":15.5},{"id":"vaillant_arotherm_perform_205_81","brand":"Vaillant","model":"aroTHERM perform VWL 205/8.1","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":19.1,"modMinKw":4.5,"modMaxKw":20.5},{"id":"vaillant_arotherm_split_plus_35_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 35/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":3.5,"modMinKw":1.5,"modMaxKw":3.6},{"id":"vaillant_arotherm_split_plus_55_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 55/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":4.9,"modMinKw":1.8,"modMaxKw":4.9},{"id":"vaillant_arotherm_split_plus_75_82","brand":"Vaillant","model":"aroTHERM Split plus VWL 75/8.2 AS","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":6.4,"modMinKw":2.1,"modMaxKw":6.4},{"id":"vaillant_arotherm_split_35_5","brand":"Vaillant","model":"aroTHERM Split VWL 35/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":3.6,"modMinKw":1.6,"modMaxKw":3.6},{"id":"vaillant_arotherm_split_55_5","brand":"Vaillant","model":"aroTHERM Split VWL 55/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":4.9,"modMinKw":1.9,"modMaxKw":4.9},{"id":"vaillant_arotherm_split_75_5","brand":"Vaillant","model":"aroTHERM Split VWL 75/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":6.7,"modMinKw":2.2,"modMaxKw":6.7},{"id":"vaillant_arotherm_split_105_5","brand":"Vaillant","model":"aroTHERM Split VWL 105/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":10.2,"modMinKw":3.0,"modMaxKw":10.2},{"id":"vaillant_arotherm_split_125_5","brand":"Vaillant","model":"aroTHERM Split VWL 125/5 AS","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":11.9,"modMinKw":3.2,"modMaxKw":11.9},{"id":"vaillant_geocompact_5","brand":"Vaillant","model":"geoCOMPACT exclusive 5 kW","wpTyp":"SWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.5,"modMaxKw":5.0},{"id":"vaillant_flexotherm_57_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 57/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":5.3,"modMinKw":null,"modMaxKw":null},{"id":"vaillant_flexotherm_87_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 87/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":8.8,"modMinKw":null,"modMaxKw":null},{"id":"vaillant_flexotherm_117_4","brand":"Vaillant","model":"flexoTHERM / flexoCOMPACT VWF 117/4","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":11.2,"modMinKw":null,"modMaxKw":null},{"id":"panasonic_j_5","brand":"Panasonic","model":"Aquarea J-Serie 5 kW (WH-MDC05J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_j_7","brand":"Panasonic","model":"Aquarea J-Serie 7 kW (WH-MDC07J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_j_9","brand":"Panasonic","model":"Aquarea J-Serie 9 kW (WH-MDC09J3E5)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_k_5","brand":"Panasonic","model":"Aquarea K-Serie 5 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_k_7","brand":"Panasonic","model":"Aquarea K-Serie 7 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_k_9","brand":"Panasonic","model":"Aquarea K-Serie 9 kW (Split)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_l_5","brand":"Panasonic","model":"Aquarea L-Serie 5 kW (WH-WDG05LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.8,"modMaxKw":5.0},{"id":"panasonic_l_7","brand":"Panasonic","model":"Aquarea L-Serie 7 kW (WH-WDG07LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"panasonic_l_9","brand":"Panasonic","model":"Aquarea L-Serie 9 kW (WH-WDG09LE5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"panasonic_m_9","brand":"Panasonic","model":"Aquarea M-Serie 9 kW (T-CAP)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.8,"modMaxKw":9.0},{"id":"panasonic_m_12","brand":"Panasonic","model":"Aquarea M-Serie 12 kW (T-CAP)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.2,"modMaxKw":12.0},{"id":"lambda_eu08l","brand":"Lambda","model":"EU08L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.5},{"id":"lambda_eu10l","brand":"Lambda","model":"EU10L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.2,"modMaxKw":10.5},{"id":"lambda_eu13l","brand":"Lambda","model":"EU13L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":13.0,"modMinKw":2.9,"modMaxKw":13.5},{"id":"lambda_eu15l","brand":"Lambda","model":"EU15L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":15.0,"modMinKw":3.2,"modMaxKw":15.5},{"id":"lambda_eu20l","brand":"Lambda","model":"EU20L","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":20.0,"modMinKw":4.5,"modMaxKw":20.0},{"id":"wolf_cha_07","brand":"Wolf","model":"CHA-07/400V","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":1.6,"modMaxKw":6.8},{"id":"wolf_cha_10","brand":"Wolf","model":"CHA-10/400V","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.2,"modMaxKw":9.8},{"id":"wolf_cha_16_20","brand":"Wolf","model":"CHA-16/20","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":4.0,"modMaxKw":16.6},{"id":"viessmann_250a_a08","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A08)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.1,"modMaxKw":8.0},{"id":"viessmann_250a_a10","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A10)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.6,"modMaxKw":9.7},{"id":"viessmann_250a_a13","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A13)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":13.0,"modMinKw":2.6,"modMaxKw":13.4},{"id":"viessmann_250a_a16","brand":"Viessmann","model":"Vitocal 250-A / 252-A (A16)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.6,"modMaxKw":14.9},{"id":"bosch_5800i_4","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 4 (WLW186i-4)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.0,"modMinKw":1.5,"modMaxKw":4.5},{"id":"bosch_5800i_5","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 5 (WLW186i-5)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.7,"modMaxKw":5.5},{"id":"bosch_5800i_7","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 7 (WLW186i-7)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"bosch_5800i_10","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 10 (WLW186i-10)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.8,"modMaxKw":10.0},{"id":"bosch_5800i_12","brand":"Bosch / Buderus","model":"Compress 5800i/6800i AW 12 (WLW186i-12)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.1,"modMaxKw":12.0},{"id":"daikin_a3_mt_8","brand":"Daikin","model":"Altherma 3 H MT (8 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":8.0,"modMinKw":2.4,"modMaxKw":8.0},{"id":"daikin_a3_mt_10","brand":"Daikin","model":"Altherma 3 H MT (10 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":10.0,"modMinKw":2.7,"modMaxKw":10.0},{"id":"daikin_a3_ht_14","brand":"Daikin","model":"Altherma 3 H HT (14 kW)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":14.0,"modMinKw":3.5,"modMaxKw":14.0},{"id":"daikin_a4_8","brand":"Daikin","model":"Altherma 4 H (8 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0},{"id":"daikin_a4_10","brand":"Daikin","model":"Altherma 4 H (10 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.4,"modMaxKw":10.0},{"id":"daikin_a4_12","brand":"Daikin","model":"Altherma 4 H (12 kW)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.8,"modMaxKw":12.0},{"id":"midea_arctic_4","brand":"Midea","model":"M-Thermal Arctic 4 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":4.0,"modMinKw":1.6,"modMaxKw":4.3},{"id":"midea_arctic_6","brand":"Midea","model":"M-Thermal Arctic 6 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":6.0,"modMinKw":1.9,"modMaxKw":6.3},{"id":"midea_arctic_8","brand":"Midea","model":"M-Thermal Arctic 8 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.3,"modMaxKw":8.4},{"id":"midea_arctic_10","brand":"Midea","model":"M-Thermal Arctic 10 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":10.0,"modMinKw":2.7,"modMaxKw":10.0},{"id":"midea_arctic_12","brand":"Midea","model":"M-Thermal Arctic 12 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.2,"modMaxKw":12.1},{"id":"midea_arctic_14","brand":"Midea","model":"M-Thermal Arctic 14 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":14.0,"modMinKw":3.6,"modMaxKw":14.5},{"id":"midea_arctic_16","brand":"Midea","model":"M-Thermal Arctic 16 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":4.0,"modMaxKw":16.0},{"id":"midea_arctic_mhc_4_r32","brand":"Midea","model":"M-Thermal Arctic MHC 4 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":4.0,"modMinKw":null,"modMaxKw":null},{"id":"midea_arctic_mhc_6_r32","brand":"Midea","model":"M-Thermal Arctic MHC 6 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":6.0,"modMinKw":null,"modMaxKw":null},{"id":"midea_arctic_mhc_8_r32","brand":"Midea","model":"M-Thermal Arctic MHC 8 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":8.0,"modMinKw":null,"modMaxKw":null},{"id":"midea_arctic_mhc_10_r32","brand":"Midea","model":"M-Thermal Arctic MHC 10 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":10.0,"modMinKw":null,"modMaxKw":null},{"id":"midea_arctic_mhc_12_r32","brand":"Midea","model":"M-Thermal Arctic MHC 12 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":12.0,"modMinKw":null,"modMaxKw":null},{"id":"midea_arctic_mhc_14_r32","brand":"Midea","model":"M-Thermal Arctic MHC 14 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":14.0,"modMinKw":null,"modMaxKw":null},{"id":"midea_arctic_mhc_16_r32","brand":"Midea","model":"M-Thermal Arctic MHC 16 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":16.0,"modMinKw":null,"modMaxKw":null},{"id":"midea_nature_8","brand":"Midea","model":"M-Thermal Nature 8 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.2,"modMaxKw":8.5},{"id":"midea_nature_12","brand":"Midea","model":"M-Thermal Nature 12 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"midea_nature_16","brand":"Midea","model":"M-Thermal Nature 16 kW (R290)","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.8,"modMaxKw":16.0},{"id":"midea_split_8","brand":"Midea","model":"M-Thermal Split 8 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":8.0,"modMinKw":2.4,"modMaxKw":8.2},{"id":"midea_split_10","brand":"Midea","model":"M-Thermal Split 10 kW (R32)","wpTyp":"LWWP","kaeltemittel":"R32","nennKw":10.0,"modMinKw":2.8,"modMaxKw":10.0},{"id":"nibe_s2125_8","brand":"NIBE","model":"S2125-8","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":1.8,"modMaxKw":6.6},{"id":"nibe_s2125_12","brand":"NIBE","model":"S2125-12","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.4,"modMaxKw":9.5},{"id":"nibe_f2120_12","brand":"NIBE","model":"F2120-8 / 12","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":10.0,"modMinKw":2.5,"modMaxKw":10.0},{"id":"nibe_s1155_6","brand":"NIBE","model":"S1155-6 / S1255-6 (Sole)","wpTyp":"SWWP","kaeltemittel":"R407C","nennKw":6.0,"modMinKw":1.5,"modMaxKw":6.0},{"id":"nibe_s1155_12","brand":"NIBE","model":"S1155-12 / S1255-12 (Sole)","wpTyp":"SWWP","kaeltemittel":"R407C","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"nibe_s1156_8","brand":"NIBE","model":"S1156-8 / S1256-8 (Sole)","wpTyp":"SWWP","kaeltemittel":"R454B","nennKw":8.0,"modMinKw":1.5,"modMaxKw":8.0},{"id":"stiebel_wpla_05","brand":"Stiebel Eltron","model":"WPL-A 05 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":5.0,"modMinKw":1.9,"modMaxKw":5.3},{"id":"stiebel_wpla_07","brand":"Stiebel Eltron","model":"WPL-A 07 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":7.0,"modMinKw":2.1,"modMaxKw":7.0},{"id":"stiebel_wpla_10","brand":"Stiebel Eltron","model":"WPL-A 10 HK 230 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":10.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"stiebel_wpla_13","brand":"Stiebel Eltron","model":"WPL-A 13 HK 400 Plus","wpTyp":"LWWP","kaeltemittel":"R454C","nennKw":13.0,"modMinKw":3.6,"modMaxKw":13.0},{"id":"lg_therma_v_7","brand":"LG","model":"Therma V R290 Monobloc 7 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":7.0,"modMinKw":2.0,"modMaxKw":7.0},{"id":"lg_therma_v_9","brand":"LG","model":"Therma V R290 Monobloc 9 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":9.0,"modMinKw":2.2,"modMaxKw":9.0},{"id":"lg_therma_v_12","brand":"LG","model":"Therma V R290 Monobloc 12 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.8,"modMaxKw":12.0},{"id":"lg_therma_v_14","brand":"LG","model":"Therma V R290 Monobloc 14 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":14.0,"modMinKw":3.2,"modMaxKw":14.0},{"id":"lg_therma_v_16","brand":"LG","model":"Therma V R290 Monobloc 16 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.6,"modMaxKw":16.0},{"id":"samsung_ehs_5","brand":"Samsung","model":"EHS Mono R290 5 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":5.0,"modMinKw":1.7,"modMaxKw":5.0},{"id":"samsung_ehs_8","brand":"Samsung","model":"EHS Mono R290 8 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.2,"modMaxKw":8.0},{"id":"samsung_ehs_12","brand":"Samsung","model":"EHS Mono R290 12 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":3.0,"modMaxKw":12.0},{"id":"samsung_ehs_16","brand":"Samsung","model":"EHS Mono R290 16 kW","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":16.0,"modMinKw":3.8,"modMaxKw":16.0},{"id":"ovum_ac208p","brand":"Ovum","model":"AC208P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":1.8,"modMaxKw":8.0},{"id":"ovum_ac312p","brand":"Ovum","model":"AC312P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":12.0,"modMinKw":2.5,"modMaxKw":12.0},{"id":"ovum_ac417p","brand":"Ovum","model":"AC417P","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":17.0,"modMinKw":3.5,"modMaxKw":17.0},{"id":"weishaupt_wab_8","brand":"Weishaupt","model":"Aeroblock WAB 8","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0},{"id":"weishaupt_wab_11","brand":"Weishaupt","model":"Aeroblock WAB 11","wpTyp":"LWWP","kaeltemittel":"R290","nennKw":11.0,"modMinKw":2.8,"modMaxKw":11.0},{"id":"weishaupt_wbb_12","brand":"Weishaupt","model":"Biblock WBB 12","wpTyp":"LWWP","kaeltemittel":"R410A","nennKw":12.0,"modMinKw":3.0,"modMaxKw":10.0},{"id":"weishaupt_wgb_8","brand":"Weishaupt","model":"Geoblock WGB 8 (Sole)","wpTyp":"SWWP","kaeltemittel":"R410A","nennKw":8.0,"modMinKw":2.0,"modMaxKw":8.0}];
 let _wpModelsCache = { ts: 0, list: FALLBACK_WP_MODELS, promise: null };
 
 async function loadWpModels(modelsUrl = DEFAULT_MODELS_URL) {
@@ -97,6 +97,189 @@ function computeCarnotEta({ typ, wpTyp, azHeizen, azGesamt, aussenTemp, quellTem
     tSource,
   };
 }
+
+function parseSingleDateUtc(str) {
+  const s = String(str || "").trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  if (m) return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return null;
+}
+
+function parseGazStartUtc(str) {
+  const s = String(str || "").trim();
+  let m = s.match(/^(?:seit\s*)?(\d{4})-(\d{2})(?:-(\d{2}))?$/i);
+  if (m) return Date.UTC(Number(m[1]), Number(m[2]) - 1, m[3] ? Number(m[3]) : 1);
+  m = s.match(/^(?:seit\s*)?(\d{2})[./](\d{4})$/i);
+  if (m) return Date.UTC(Number(m[2]), Number(m[1]) - 1, 1);
+  m = s.match(/^(?:seit\s*)?(\d{2})\.(\d{2})\.(\d{4})$/i);
+  if (m) return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return null;
+}
+
+function computeSpecificAreaMetrics({ typ, zeitraum, waermeGesamt, stromGesamt, flaeche, refDate }) {
+  const typUp = String(typ || "MAZ").trim().toUpperCase();
+  const hasArea = flaeche !== null && flaeche !== undefined && Number.isFinite(flaeche) && flaeche > 0;
+  const rawWaerme = (hasArea && waermeGesamt !== null && waermeGesamt !== undefined && Number.isFinite(waermeGesamt) && waermeGesamt > 0)
+    ? (waermeGesamt / flaeche) : null;
+  const rawStrom = (hasArea && stromGesamt !== null && stromGesamt !== undefined && Number.isFinite(stromGesamt) && stromGesamt > 0)
+    ? (stromGesamt / flaeche) : null;
+
+  let isAnnual = false;
+  let factor = 1;
+  let prefix = "";
+  let unit = "kWh/m²";
+  let shortUnit = "kWh/m²";
+  let subHint = hasArea ? `${flaeche} m²` : "";
+  let days = null;
+  let years = null;
+
+  if (typUp === "JAZ") {
+    isAnnual = true;
+    unit = "kWh/(m²·a)";
+    shortUnit = "kWh/(m²·a)";
+    subHint = hasArea ? `${flaeche} m² (Jahr)` : "";
+  } else if (typUp === "PAZ") {
+    const mPaz = String(zeitraum || "").trim().match(/^(\d{4}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4})\s*(?:\.\.|–|—|bis|\s-\s)\s*(\d{4}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4})$/i);
+    if (mPaz) {
+      const t1 = parseSingleDateUtc(mPaz[1]);
+      const t2 = parseSingleDateUtc(mPaz[2]);
+      if (t1 !== null && t2 !== null && t2 >= t1) {
+        days = Math.round((t2 - t1) / 86400000) + 1;
+      }
+    }
+    if (days !== null && days >= 350 && days <= 380) {
+      isAnnual = true;
+      factor = 365 / days;
+      unit = "kWh/(m²·a)";
+      shortUnit = "kWh/(m²·a)";
+      subHint = days === 365 ? `${flaeche} m² (365 d)` : `normiert auf 365 d (${days} d)`;
+    } else {
+      unit = "kWh/m² (Periode)";
+      shortUnit = "kWh/m²";
+      subHint = hasArea ? `${flaeche} m²${days ? ` (${days} d)` : ""}` : "";
+    }
+  } else if (typUp === "GAZ") {
+    const ibnUtc = parseGazStartUtc(zeitraum);
+    let refUtc = Date.now();
+    if (refDate) {
+      const rd = refDate instanceof Date ? refDate : new Date(refDate);
+      if (!isNaN(rd.getTime())) {
+        refUtc = Date.UTC(rd.getUTCFullYear(), rd.getUTCMonth(), rd.getUTCDate());
+      }
+    }
+    if (ibnUtc !== null && refUtc > ibnUtc) {
+      days = Math.round((refUtc - ibnUtc) / 86400000);
+      years = days / 365.25;
+    }
+    if (days !== null && days >= 365 && years > 0) {
+      isAnnual = true;
+      factor = 1 / years;
+      prefix = "Ø ";
+      unit = "kWh/(m²·a)";
+      shortUnit = "kWh/(m²·a)";
+      subHint = hasArea ? `Ø über ${fmtNum(years, 1)} J. (${flaeche} m²)` : "";
+    } else {
+      unit = "kWh/m² (seit IBN)";
+      shortUnit = "kWh/m²";
+      subHint = hasArea ? `unter 12 Mon. (${flaeche} m²)` : "";
+    }
+  } else {
+    const noun = typUp === "MAZ" ? "Monat" : (typUp === "WAZ" ? "Woche" : "Tag");
+    unit = `kWh/m² (${noun})`;
+    shortUnit = "kWh/m²";
+    subHint = hasArea ? `${flaeche} m² (${noun})` : "";
+  }
+
+  const waerme = rawWaerme !== null ? rawWaerme * factor : null;
+  const strom = rawStrom !== null ? rawStrom * factor : null;
+  const formattedWaermeCompact = waerme !== null ? `${prefix}${fmtNum(waerme, 1)} ${shortUnit}` : "–";
+  const formattedStromCompact = strom !== null ? `${prefix}${fmtNum(strom, 1)} ${shortUnit}` : "–";
+
+  return {
+    waerme,
+    strom,
+    rawWaerme,
+    rawStrom,
+    isAnnual,
+    prefix,
+    unit,
+    shortUnit,
+    subHint,
+    days,
+    years,
+    formattedWaermeCompact,
+    formattedStromCompact,
+  };
+}
+
+function summarizeArchiveAreaMetrics(rows, activeType) {
+  const t = String(activeType || "ALL").toUpperCase();
+  const hasW = (r) => r.kwhProQm !== null && r.kwhProQm > 0;
+  const hasS = (r) => r.stromProQm !== null && r.stromProQm > 0;
+  const avg = (arr) => arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : null;
+
+  const annualRows = rows.filter((r) => r.spezInfo && r.spezInfo.isAnnual);
+  const nonAnnualRows = rows.filter((r) => !r.spezInfo || !r.spezInfo.isAnnual);
+
+  if (t === "MAZ" || t === "WAZ" || t === "TAZ") {
+    const noun = t === "MAZ" ? "Monat" : (t === "WAZ" ? "Woche" : "Tag");
+    const wArr = rows.filter(hasW).map((r) => r.kwhProQm);
+    const sArr = rows.filter(hasS).map((r) => r.stromProQm);
+    return {
+      stromLabel: "Ø Strom / m²",
+      waermeLabel: "Ø Wärme / m²",
+      unit: "kWh/m²",
+      avgStrom: avg(sArr),
+      avgWaerme: avg(wArr),
+      stromSub: `${sArr.length} mit Fläche (${noun})`,
+      waermeSub: `Spez. Wärme (${noun})`,
+    };
+  }
+
+  if (t === "JAZ" || t === "PAZ" || t === "GAZ") {
+    const wAnn = annualRows.filter(hasW).map((r) => r.kwhProQm);
+    const sAnn = annualRows.filter(hasS).map((r) => r.stromProQm);
+    if (wAnn.length > 0 || sAnn.length > 0 || t === "JAZ") {
+      const subTag = t === "GAZ" ? "Anlagen ≥ 12 Mon." : (t === "PAZ" ? "12-Mon.-Perioden" : "mit Wohnfläche");
+      return {
+        stromLabel: "Ø Strom / m²·a",
+        waermeLabel: "Ø Wärme / m²·a",
+        unit: "kWh/(m²·a)",
+        avgStrom: avg(sAnn),
+        avgWaerme: avg(wAnn),
+        stromSub: `${sAnn.length} ${subTag}`,
+        waermeSub: `${wAnn.length} ${subTag}`,
+      };
+    }
+    const subTag = t === "GAZ" ? "seit IBN (< 12 Mon.)" : "Periode";
+    const wRaw = nonAnnualRows.filter(hasW).map((r) => r.kwhProQm);
+    const sRaw = nonAnnualRows.filter(hasS).map((r) => r.stromProQm);
+    return {
+      stromLabel: "Ø Strom / m²",
+      waermeLabel: "Ø Wärme / m²",
+      unit: "kWh/m²",
+      avgStrom: avg(sRaw),
+      avgWaerme: avg(wRaw),
+      stromSub: `${sRaw.length} (${subTag})`,
+      waermeSub: `Spez. Wärme (${subTag})`,
+    };
+  }
+
+  const wAnn = annualRows.filter(hasW).map((r) => r.kwhProQm);
+  const sAnn = annualRows.filter(hasS).map((r) => r.stromProQm);
+  return {
+    stromLabel: "Ø Strom / m²·a",
+    waermeLabel: "Ø Wärme / m²·a",
+    unit: "kWh/(m²·a)",
+    avgStrom: avg(sAnn),
+    avgWaerme: avg(wAnn),
+    stromSub: sAnn.length ? `${sAnn.length} Jahreswerte (JAZ/PAZ/GAZ)` : "Typ einzeln wählen",
+    waermeSub: wAnn.length ? `${wAnn.length} Jahreswerte (JAZ/PAZ/GAZ)` : "Typ einzeln wählen",
+  };
+}
+
 const ARCHIVE_CACHE_TTL_MS = 10 * 60 * 1000;
 const STATS_CACHE_CURRENT_TTL_MS = 60 * 1000;
 const STATS_CACHE_PAST_TTL_MS = 15 * 60 * 1000;
@@ -647,8 +830,11 @@ function extractCounterDelta(rows, entityState, isOngoingPeriod, isEnergy = true
     }
   }
 
-  // Laufende unvollstaendige Stunde bei aktuellem Zeitraum ergaenzen (nur bei total_increasing)
-  if (isOngoingPeriod && entityState && entityState.attributes?.state_class === "total_increasing") {
+  // Laufende unvollstaendige Stunde bei aktuellem Zeitraum separat ermitteln (total_increasing & total)
+  let liveTailRaw = 0;
+  let hasLiveTail = false;
+  const sc = String(entityState?.attributes?.state_class || "").trim().toLowerCase();
+  if (isOngoingPeriod && entityState && (sc === "total_increasing" || sc === "total")) {
     const lastRow = rows[rows.length - 1];
     const curParsed = parseHaNumber(entityState.state);
     const nowMs = Date.now();
@@ -661,13 +847,19 @@ function extractCounterDelta(rows, entityState, isOngoingPeriod, isEnergy = true
       (nowMs - lastRow.end) >= 0 &&
       (nowMs - lastRow.end) < 2.5 * 3600 * 1000
     ) {
-      delta += (curParsed.value - lastRow.state);
+      liveTailRaw = curParsed.value - lastRow.state;
+      hasLiveTail = true;
     }
   }
 
   const scale = isEnergy ? getEnergyScaleFactor(entityState) : 1;
+  const baseValue = Math.max(0, delta * scale);
+  const liveTail = Math.max(0, liveTailRaw * scale);
   return {
-    value: Math.max(0, delta * scale),
+    value: Math.max(0, (delta + liveTailRaw) * scale),
+    baseValue,
+    liveTail,
+    hasLiveTail,
     glitchFixed,
     rawValue: glitchFixed ? Math.max(0, rawDeltaBeforeFix * scale) : null,
   };
@@ -1162,6 +1354,9 @@ class WpStatistikCard extends HTMLElement {
             bucketCount: rows.length,
             firstStart: rows[0]?.start ?? null,
             lastEnd: rows[rows.length - 1]?.end ?? null,
+            baseValue: res.baseValue,
+            liveTail: res.liveTail,
+            hasLiveTail: res.hasLiveTail,
             glitchFixed: res.glitchFixed,
             rawValue: res.rawValue,
             correctedValue: res.value,
@@ -1174,6 +1369,28 @@ class WpStatistikCard extends HTMLElement {
         } else if (f.kind === "temp") {
           const ts = extractTempStats(rows);
           parsed[f.key] = ts.mean;
+        }
+      }
+
+      // Synchron-Schutz fuer laufende Zeitraeume (z. B. TAZ Heute):
+      // Angebrochene Live-Stunde nur addieren, wenn BEIDE Partner (Strom & Waerme) sie liefern koennen,
+      // damit kein bis zu 1h-Versatz bei gemischtem state_class entsteht.
+      if (win.isOngoing) {
+        const syncPairs = [
+          ["strom_heizen", "waerme_heizen"],
+          ["strom_ww", "waerme_ww"],
+          ["strom_gesamt", "waerme_gesamt"],
+        ];
+        for (const [sKey, wKey] of syncPairs) {
+          const sm = meta[sKey];
+          const wm = meta[wKey];
+          if (!sm || !wm) continue;
+          if (sm.hasLiveTail !== wm.hasLiveTail) {
+            if (typeof sm.baseValue === "number") parsed[sKey] = sm.baseValue;
+            if (typeof wm.baseValue === "number") parsed[wKey] = wm.baseValue;
+            sm.liveTailSyncedOut = true;
+            wm.liveTailSyncedOut = true;
+          }
         }
       }
 
@@ -1649,8 +1866,16 @@ class WpStatistikCard extends HTMLElement {
 
     const flaecheParsed = parseHaNumber(cfg.flaeche);
     const flaeche = flaecheParsed.ok && flaecheParsed.value > 0 ? flaecheParsed.value : null;
-    const kwhProQm = flaeche && waermeGesamt > 0 ? waermeGesamt / flaeche : null;
-    const stromProQm = flaeche && stromGesamt > 0 ? stromGesamt / flaeche : null;
+    const spezInfo = computeSpecificAreaMetrics({
+      typ,
+      zeitraum,
+      waermeGesamt,
+      stromGesamt,
+      flaeche,
+      refDate: new Date(),
+    });
+    const kwhProQm = spezInfo.waerme;
+    const stromProQm = spezInfo.strom;
     const wwAnteilPct = mode === "split" && waermeWW !== null && waermeGesamt > 0
       ? (waermeWW / waermeGesamt) * 100
       : null;
@@ -1721,6 +1946,7 @@ class WpStatistikCard extends HTMLElement {
       flaeche,
       kwhProQm,
       stromProQm,
+      spezInfo,
       wwAnteilPct,
       forumString: allForen.join(", "),
       hasManualOverrides: Object.keys(ov).length > 0,
@@ -2021,8 +2247,16 @@ class WpStatistikCard extends HTMLElement {
     let azGes = parseArchiveNum(row.azGesamt);
     if (azGes === null && stromGes > 0 && waermeGes > 0) azGes = waermeGes / stromGes;
     const flaeche = parseArchiveNum(row.flaeche);
-    const kwhProQm = flaeche > 0 && waermeGes > 0 ? waermeGes / flaeche : null;
-    const stromProQm = flaeche > 0 && stromGes > 0 ? stromGes / flaeche : null;
+    const spezInfo = computeSpecificAreaMetrics({
+      typ,
+      zeitraum,
+      waermeGesamt: waermeGes,
+      stromGesamt: stromGes,
+      flaeche,
+      refDate: row.timestamp || null,
+    });
+    const kwhProQm = spezInfo.waerme;
+    const stromProQm = spezInfo.strom;
     const wWW = parseArchiveNum(row.waermeWW);
     const wwAnteil = wWW !== null && waermeGes > 0 ? (wWW / waermeGes) * 100 : null;
 
@@ -2046,6 +2280,7 @@ class WpStatistikCard extends HTMLElement {
       flaeche,
       kwhProQm,
       stromProQm,
+      spezInfo,
       wwAnteil,
       kaeltemittel: String(row.kaeltemittel || "").trim(),
       verteilung: String(row.verteilung || "").trim(),
@@ -3430,21 +3665,21 @@ class WpStatistikCard extends HTMLElement {
       </div>
 
       <div class="kpi-grid ${isSideBySide ? "" : "tabs-mode-kpis"}">
-        <div class="kpi-box">
+        <div class="kpi-box" title="${escapeHtml(d.spezInfo.subHint)}">
           <div class="kpi-label">Strom Gesamt</div>
           <div class="kpi-val">${fmtNum(d.stromGesamt, 1)} kWh</div>
           <div class="kpi-sub">
             ${d.mode === "split"
-              ? `Hz ${fmtNum(d.stromHeizen, 1)} · WW ${fmtNum(d.stromWW, 1)}${d.stromProQm !== null ? ` · ${fmtNum(d.stromProQm, 1)} kWh/m²` : ""}`
-              : (d.stromProQm !== null ? `${fmtNum(d.stromProQm, 1)} kWh/m² (${d.flaeche} m²)` : "Gesamtzähler")}
+              ? `Hz ${fmtNum(d.stromHeizen, 1)} · WW ${fmtNum(d.stromWW, 1)}${d.stromProQm !== null ? ` · ${d.spezInfo.formattedStromCompact}` : ""}`
+              : (d.stromProQm !== null ? `${d.spezInfo.formattedStromCompact} (${d.flaeche} m²)` : "Gesamtzähler")}
           </div>
         </div>
-        <div class="kpi-box">
+        <div class="kpi-box" title="${escapeHtml(d.spezInfo.subHint)}">
           <div class="kpi-label">Wärme Gesamt${d.umweltMode ? " (+Strom)" : ""}</div>
           <div class="kpi-val">${fmtNum(d.waermeGesamt, 1)} kWh</div>
           <div class="kpi-sub">
             ${d.kwhProQm !== null
-              ? `${fmtNum(d.kwhProQm, 1)} kWh/m²${d.wwAnteilPct !== null ? ` · WW ${fmtNum(d.wwAnteilPct, 0)} %` : ` (${d.flaeche} m²)`}`
+              ? `${d.spezInfo.formattedWaermeCompact}${d.wwAnteilPct !== null ? ` · WW ${fmtNum(d.wwAnteilPct, 0)} %` : ` (${d.flaeche} m²)`}`
               : (d.mode === "split" ? `Hz ${fmtNum(d.waermeHeizen, 1)} · WW ${fmtNum(d.waermeWW, 1)}` : "Erzeugte Wärme")}
           </div>
         </div>
@@ -3522,8 +3757,7 @@ class WpStatistikCard extends HTMLElement {
     const q20 = archiveQuantile(validAz, 0.20);
     const median = archiveQuantile(validAz, 0.50);
     const q80 = archiveQuantile(validAz, 0.80);
-    const stromQm = rows.map((e) => e.stromProQm).filter((v) => v !== null && v > 0);
-    const waermeQm = rows.map((e) => e.kwhProQm).filter((v) => v !== null && v > 0);
+    const areaStats = summarizeArchiveAreaMetrics(rows, this._archiveType);
     const wwShare = rows.map((e) => e.wwAnteil).filter((v) => v !== null && v >= 0 && v <= 100);
     const etaVals = rows.map((e) => e.carnotEta).filter((v) => v !== null && v > 0);
     const avg = (values) => values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
@@ -3536,8 +3770,8 @@ class WpStatistikCard extends HTMLElement {
       card("Energiegewichtet", fmtNum(weightedAz, 2), "Σ Wärme / Σ Strom"),
       card("Median &amp; Q20–80", fmtNum(median, 2), "Q20: " + fmtNum(q20, 2) + " · Q80: " + fmtNum(q80, 2)),
       '<div class="arch-kpi" title="Carnot-Gütegrad η wird bewusst nur bei TAZ &amp; WAZ berechnet, da längere Zeiträume durch zeitliche Temperaturmittel ohne Heizlast-Gewichtung verzerrt werden."><div class="arch-kpi-label">Ø Gütegrad <span style="text-transform:none;">η</span></div><div class="arch-kpi-value">' + (etaVals.length ? fmtNum(avg(etaVals), 1) + " %" : "–") + '</div><div class="arch-kpi-sub">' + (etaVals.length ? etaVals.length + " TAZ/WAZ-Werte" : "Nur bei TAZ &amp; WAZ") + '</div></div>',
-      card("Ø Strom / m²", stromQm.length ? fmtNum(avg(stromQm), 1) + " kWh/m²" : "–", stromQm.length + " mit Wohnfläche"),
-      card("Ø Wärme / m²", waermeQm.length ? fmtNum(avg(waermeQm), 1) + " kWh/m²" : "–", waermeQm.length + " mit Wohnfläche"),
+      card(escapeHtml(areaStats.stromLabel), areaStats.avgStrom !== null ? fmtNum(areaStats.avgStrom, 1) + " " + escapeHtml(areaStats.unit) : "–", escapeHtml(areaStats.stromSub)),
+      card(escapeHtml(areaStats.waermeLabel), areaStats.avgWaerme !== null ? fmtNum(areaStats.avgWaerme, 1) + " " + escapeHtml(areaStats.unit) : "–", escapeHtml(areaStats.waermeSub)),
       card("Ø WW-Anteil", wwShare.length ? fmtNum(avg(wwShare), 1) + " %" : "–", wwShare.length + " getrennt erfasst"),
     ].join("");
 
@@ -3661,8 +3895,8 @@ class WpStatistikCard extends HTMLElement {
           <strong>AZ ${fmtNum(selEntry.azGesamt, 2)}</strong>
           ${selEntry.azHeizen !== null ? ` (Hz ${fmtNum(selEntry.azHeizen, 2)}` : ""}
           ${selEntry.azWW !== null ? ` / WW ${fmtNum(selEntry.azWW, 2)})` : (selEntry.azHeizen !== null ? ")" : "")}
-          · Strom ${fmtNum(selEntry.stromGesamt, 1)} kWh${selEntry.stromProQm !== null ? ` (${fmtNum(selEntry.stromProQm, 1)}/m²)` : ""}
-          · Wärme ${fmtNum(selEntry.waermeGesamt, 1)} kWh${selEntry.kwhProQm !== null ? ` (${fmtNum(selEntry.kwhProQm, 1)}/m²)` : ""}
+          · Strom ${fmtNum(selEntry.stromGesamt, 1)} kWh${selEntry.stromProQm !== null ? ` (${escapeHtml(selEntry.spezInfo.formattedStromCompact)})` : ""}
+          · Wärme ${fmtNum(selEntry.waermeGesamt, 1)} kWh${selEntry.kwhProQm !== null ? ` (${escapeHtml(selEntry.spezInfo.formattedWaermeCompact)})` : ""}
           ${selEntry.wwAnteil !== null ? ` · WW ${fmtNum(selEntry.wwAnteil, 0)} %` : ""}
         </div>
         <div style="margin-top:2px;opacity:0.8;">
