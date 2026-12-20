@@ -1,145 +1,155 @@
-# WP-Statistik Community Card
+# WP-Statistik Community Card für Home Assistant
 
-[![Version v1.5.0](https://img.shields.io/badge/version-v1.5.0-2563eb.svg)](https://github.com/Allgaeuer-Bua/wp-statistik-card/releases/latest)
-[![Validate](https://github.com/Allgaeuer-Bua/wp-statistik-card/actions/workflows/validate.yaml/badge.svg)](https://github.com/Allgaeuer-Bua/wp-statistik-card/actions/workflows/validate.yaml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Version](https://img.shields.io/badge/Version-v1.6.2-2563eb.svg)](https://github.com/Allgaeuer-Bua/wp-statistik-card/releases)
+[![Web-Tool](https://img.shields.io/badge/Web--Tool-WP--Statistik-16a34a.svg)](https://allgaeuer-bua.github.io/wp-statistik/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Die **WP-Statistik Community Card** bringt die Wärmepumpen-Auswertung direkt in dein Home-Assistant-Dashboard. Sie liest deine WP-Energiewerte und Temperaturen aus Home Assistant, berechnet die Arbeitszahlen sowie den Carnot-Gütegrad für verschiedene Zeiträume und übermittelt deine Ergebnisse auf Wunsch an das forenübergreifende **[WP-Statistik & Community-Archiv](https://allgaeuer-bua.github.io/wp-statistik/)**.
+Die offizielle **Home Assistant Lovelace Card** zum forenübergreifenden [**WP-Statistik & Community-Archiv**](https://allgaeuer-bua.github.io/wp-statistik/).  
+Lies deine Wärmepumpen-Daten direkt aus Home Assistant aus, prüfe alle Kennzahlen auf einen Blick, vergleiche dich im integrierten Community-Archiv (inkl. Data Explorer & DACH-PLZ-Karte) und übertrage abgeschlossene Zeiträume per Klick ins Archiv oder als **1-Klick-Link** ins Web-Tool für fertige Foren-PNGs und `[code]`-Tabellen.
 
-Unterstützt werden **TAZ** (Tag), **WAZ** (Woche/KW), **MAZ** (Monat), **JAZ** (Jahr), **PAZ** (Heizperiode) und **GAZ** (Gesamtarbeitszahl seit Inbetriebnahme). Die Einrichtung erfolgt komfortabel über den Home-Assistant-Visual-Editor – YAML ist optional.
+---
 
-![Vorschau der WP-Statistik Community Card v1.5.0](images/ha-card-v1.5.0.webp)
+## Vorschau
 
-## Das Community-Archiv
+| Erfassen & Live-Prüfung (Hell / Dunkel) | Community-Archiv, Data Explorer & DACH-PLZ-Karte |
+| :---: | :---: |
+| ![Erfassen-Ansicht](images/card-erfassen.png) | ![Archiv-Ansicht](images/card-archiv.png) |
 
-Das integrierte Archiv macht aus einzelnen Messwerten einen Anlagenvergleich: eigene Einträge und Community-Daten lassen sich nach Zeitraum und Wärmepumpen-Merkmalen filtern. Dazu kommen sieben Kennzahlen (inkl. Carnot-Gütegrad), ein interaktiver Data Explorer und eine DACH-PLZ-Karte.
+### Nebeneinander-Ansicht (Side-by-Side) & Visual-Editor
 
-![Vorschau des WP-Statistik Community-Archivs – Webtool v1.5](images/community-archive-v1.5.0.webp)
+| Side-by-Side (Erfassen + Archiv gleichzeitig) | Visual-Editor (kein YAML nötig) |
+| :---: | :---: |
+| ![Side-by-Side-Ansicht](images/card-split.png) | ![Visual-Editor](images/card-editor.png) |
 
-*Vorschau des verbundenen Web-Archivs v1.5 (mit neutralisierten Beispieldaten). Die Home-Assistant-Karte nutzt dieselben Community-Daten und stellt die wesentlichen Vergleichs- und Filterfunktionen direkt im Dashboard bereit.*
+---
 
-## Funktionsumfang
+## Highlights & Funktionen (v1.6.2)
 
-### Erfassung und Berechnung
+### 1. Zwei Sensor-Modi – für Einsteiger & Profis
+* **⚡ Einfach: Basis-Sensoren (empfohlen, ohne Helfer/YAML):** Du wählst einmalig deine normalen **Gesamtzähler (kWh)** sowie optionale Temperatur-/Zählersensoren. Die Karte berechnet **TAZ, WAZ, MAZ, JAZ und PAZ** (inkl. Gestern, Vorwoche, Vormonat, Vorjahr, Min/Max AT & Blättern mit `◀` / `▶`) automatisch aus der **HA-Langzeitstatistik** – und **GAZ (seit IBN)** direkt aus den aktuellen Gesamtzählerständen.
+* **🛠️ Erweitert: Eigene Zeiträume & Snapshots:** Für eigene Tages-/Monats-Helfer, Utility-Meter (`last_period`) oder Snapshot-Sensoren pro Zeitraum-Typ.
 
-- **Sechs Auswertungszeiträume:** Tag (`TAZ`), Woche (`WAZ`), Monat (`MAZ`), Jahr (`JAZ`), Heizperiode (`PAZ`) und Gesamt seit Inbetriebnahme (`GAZ`).
-- **Einfacher Sensor-Modus:** Gesamtzähler und Temperatursensoren einmalig auswählen; die Karte berechnet `TAZ` bis `PAZ` über die Home-Assistant-Langzeitstatistik und liest `GAZ` direkt aus den aktuellen Gesamtzählerständen (z. B. aus der Hydraulikstation/HMU).
-- **Erweiterter Sensor-Modus:** Eigene Sensoren und Snapshots für laufende und vorherige Zeiträume zuordnen – getrennt für Heizen und Warmwasser oder als Gesamtwerte.
-- **Wärmequelle & Quelltemperatur (`SWWP`/`WWWP`):** Kontextabhängige Auswahl der Wärmequelle (Erdsonde, Ringgrabenkollektor, Flächenkollektor, Grundwasser/Brunnen) und optionaler `Ø Quelltemperatur`.
-- **Carnot-Gütegrad ($\eta$):** Automatische Berechnung aus Arbeitszahl (bevorzugt Heizen), `Ø Außentemperatur` bzw. `Ø Quelltemperatur` und `Ø Vorlauftemperatur`.
-- **Umweltertrag-Modus:** Erzeugte Gesamtwärme aus Stromverbrauch und Umweltertrag berechnen, beispielsweise für passende Vaillant-eBUS-/Regler-Sensoren.
-- **Lokaler Wärmepreis-Rechner (privat):** Wahlweise einfacher Strompreis oder detaillierter **PV-, Speicher- & Netz-Mix** inkl. Vergleich mit Erdgas, Heizöl (`ct/kWh` oder `€/Liter`) und Pellets (`ct/kWh` oder `€/Tonne`), optionalem Kessel-Nutzungsgrad und HA-Sensor-Anbindung.
-- **Live-Prüfung, Schnellkorrektur & Hell-/Dunkel-Umschalter:** Unplausible oder nicht verfügbare Sensorwerte werden erkannt. Werte, Zuheizung und Kommentar lassen sich vor dem Versand gezielt anpassen; das Farbschema ist direkt auf der Karte (und im Web-Tool) umschaltbar.
-- **Visual-Editor:** Stammdaten, WP-Modell-Presets, Wärmeverteilung, Messmethode, Foren und Sensoren ohne YAML konfigurieren.
+### 2. Alle 6 Auswertungs-Typen & saubere Kennzahlen
+* **TAZ** (Tag) · **WAZ** (Woche) · **MAZ** (Monat) · **JAZ** (Jahr) · **PAZ** (Heizperiode, Startmonat frei wählbar) · **GAZ** (Gesamt seit Inbetriebnahme).
+* **Spezifische Wärme & Strom (`kWh/(m²·a)`):**
+  * **JAZ**, **12-Monats-PAZ** (350–380 Tage, auf 365 d normiert) und **GAZ** (ab 12 Monaten Laufzeit) werden automatisch als jährlicher Bedarf in **`kWh/(m²·a)`** ausgewiesen.
+  * **MAZ / WAZ / TAZ** zeigen den ehrlichen Zeitraum-Wert (`kWh/m²` pro Monat/Woche/Tag) ohne verzerrte Hochrechnung.
+* **Carnot-Gütegrad η (%):** Wird bewusst nur bei **TAZ & WAZ** berechnet (über längere Zeiträume verzerren zeitliche Temperaturmittel ohne Heizlast-Gewichtung das Ergebnis).
+* **Sole- & Grundwasser-WP (SWWP / WWWP):** Eigene Felder für Wärmequelle (Erdsonde, Ringgrabenkollektor, Brunnen usw.) und Ø Quelltemperatur.
+* **Umweltertrag-Modus:** Für Anlagen, deren Sensoren nur den reinen Umweltertrag liefern (z. B. Vaillant eBUS / Regler) – addiert den Stromverbrauch automatisch hinzu (mit Doppel-Additions-Schutz bei Snapshots).
 
-### Community-Archiv und Vergleich
+### 3. Eingebaute Daten- & Plausibilitätsprüfungen
+* **Leistungssensor-Schutz:** Warnt direkt im Editor und auf der Karte, falls versehentlich ein Leistungs-Sensor (`W`/`kW`) statt eines Energie-Zählers (`kWh`) gewählt wurde.
+* **Ausreißer-Schutz:** Erkennt und korrigiert typische HA-Recorder-Sprünge (z. B. nach eBUSd-/Modbus-Neustarts) automatisch auf die reale Zählerdifferenz.
+* **Lücken-Warnung:** Meldet deutlich abweichende Datenabdeckung zwischen Strom- und Wärmezähler.
+* **Synchron-Schutz bei laufenden Zeiträumen:** Verhindert 1-Stunden-Versatz bei gemischten `state_class`-Sensoren (`total` vs. `total_increasing`).
+* **Kein reiner AZ-Sensor-Import:** Echte `kWh`-Werte für Strom und Wärme sind bewusst Pflicht, damit im Archiv der energiegewichtete Schnitt (`Σ Wärme / Σ Strom`), `kWh/(m²·a)` und die Plausibilitätsprüfung einheitlich funktionieren.
 
-- **Sieben Kennzahlen:** Anlagen-Schnitt, energiegewichtete AZ, Median/Q20–Q80, durchschnittlicher Carnot-Gütegrad ($\eta$), Strom und Wärme pro m² sowie Warmwasseranteil.
-- **WP-Typ-Vergleich:** LWWP, SWWP und WWWP mit durchschnittlicher Arbeitszahl und Eintragsanzahl.
-- **Data Explorer:** Arbeitszahl (`AZ`) oder Carnot-Gütegrad ($\eta$) gegen Außentemperatur, Vorlauftemperatur oder Temperaturhub; Farbgebung nach AZ, WP-Typ, Wärmeverteilung oder Messmethode.
-- **OLS-Trendlinie:** Lineare Trendlinie mit $R^2$-Anzeige, optional ein- und ausschaltbar.
-- **DACH-PLZ-Karte:** Grobe zweistellige PLZ-Leitbereiche in Deutschland sowie Österreich und Schweiz. Ein Klick auf eine Region filtert die Einträge.
-- **Archivfilter:** WP-Typ, Wärmeverteilung, Messmethode, Forum, Freitextsuche und Tages-Zeitraum. Zusätzlich gibt es Schnellfilter für externen WMZ und Einträge ohne Zuheizung.
-- **Eigene Einträge verwalten:** Eigene Archiv-Einträge können mit einer zweistufigen Bestätigung und der optionalen Schutz-PIN gelöscht werden.
+### 4. Integriertes Community- & eigenes Archiv
+* Umschaltbar zwischen **👤 Meine Einträge** (inkl. 2-Klick-Löschen per Schutz-PIN) und **🌍 Alle Einträge**.
+* **Kennzahlen-Leiste:** Anlagen-Schnitt (`Ø AZ`), Energiegewichteter Schnitt (`Σ Wärme / Σ Strom`), Median & Q20–80, Ø Gütegrad `η`, `Ø Strom/m²` & `Ø Wärme/m²` (bzw. `kWh/(m²·a)`), Ø WW-Anteil und direkter **WP-Typ-Vergleich** (LWWP / SWWP / WWWP).
+* **Data Explorer:** Interaktives Streudiagramm mit wählbarer Y-Achse (`AZ` oder `η`), X-Achse (`Ø AT`, `Ø VL`, `Temperaturhub VL − AT`), Farbcodierung (`AZ`, `Verteilung`, `WP-Typ`, `Messmethode`) und **OLS-Trendlinie**.
+* **Interaktive DACH-PLZ-Karte:** 2-stellige PLZ-Bereiche (DE) + AT/CH – Klick auf eine Region filtert direkt das Archiv.
+* **Schnellfilter:** `🔬 Nur externer WMZ`, `🚫 Ohne Zuheizung`, Suche, Forum, Verteilung, Messmethode und TAZ-Datumsbereich.
 
-### Web-Tool und Datenschutz
+### 5. Flexibles Layout, Design & Web-Übergabe
+* **Layout-Modus:** Wahlweise kompakt umschaltbar (**Tabs**) oder dauerhaft **Nebeneinander (Side-by-Side)** mit einstellbarer Kartenbreite (**1–4 Spalten** im HA Sections-Grid).
+* **Hell-/Dunkel-Design:** Auto (folgt Home Assistant) oder direkt per **🌙 / ☀️**-Button auf der Karte umschaltbar.
+* **🌐 Web / PNG-Übergabe:** Öffnet alle aktuellen Werte per 1-Klick im [Web-Tool](https://allgaeuer-bua.github.io/wp-statistik/) für den direkten **PNG-Karten-Export** und die fertige **`[code]`-Forentabelle**.
+* **🐛 Problem melden:** Fehler oder Wünsche lassen sich direkt über das Käfer-Symbol in der Kopfzeile melden (optional mit technischen Diagnosedaten – garantiert ohne PIN).
 
-- **Web / PNG:** Die Karte übergibt die aktuellen Werte per Magischem Link an das [Web-Tool](https://allgaeuer-bua.github.io/wp-statistik/). Dort stehen unter anderem PNG-, CSV- und Excel-Export sowie ein umschaltbares Hell-/Dunkel-Design zur Verfügung.
-- **Kein separates Benutzerkonto:** Für die Erfassung und den Archivvergleich ist kein zusätzlicher Account erforderlich.
-- **Lokale Preisdaten:** Strom-, PV-, Speicher- und Brennstoffpreise bleiben lokal auf deinem Gerät und werden nicht an das öffentliche Archiv gesendet.
-- **Schutz-PIN:** Die optionale PIN wird im Browser lokal per SHA-256 gehasht; ein JavaScript-Fallback unterstützt auch lokale HTTP-HA-Instanzen.
+---
 
-<!-- ha-marketplace:exclude-start -->
+## Wichtiger Hinweis für neue Nutzer (Spamschutz / Erst-Eintrag)
+
+Zum Schutz des Community-Archivs vor automatisiertem Bot-Spam ist im Backend **Cloudflare Turnstile** aktiv:
+
+1. **Neuer Nutzer (allererster Eintrag):** Trage im Karten-Editor unter **1. Stammdaten** deinen **Nickname** und eine eigene **Schutz-PIN** ein. Klicke beim allerersten Eintrag in der Karte auf **„🌐 Web / PNG“** und sende diesen ersten Eintrag einmalig über das Web-Tool (mit derselben Schutz-PIN) ab.
+2. **Alle weiteren Einträge:** Sobald dein Nickname mit Schutz-PIN einmalig im Archiv steht, erkennt dich das Backend automatisch – **jeder weitere Eintrag funktioniert danach direkt per Klick aus der Home-Assistant-Karte**, ganz ohne Umweg über den Browser.
+
+> 🔒 **Datenschutz zur Schutz-PIN:** Die PIN wird lokal im Browser bzw. in der HA-Karte per **SHA-256** gehasht und niemals im Klartext übertragen.
+
+---
+
 ## Installation
 
-### Home Assistant Marketplace
-
-1. Öffne in Home Assistant **Einstellungen → Marketplace**.
-2. Suche nach **WP-Statistik Community Card**.
-3. Öffne den Eintrag und wähle **Herunterladen**.
-
-### HACS (für ältere Home-Assistant-Versionen)
-
-[![Repository in HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=allgaeuer-bua&repository=wp-statistik-card&category=plugin)
-
-Falls das Repository nicht in der Suche erscheint, füge es über **⋮ → Benutzerdefinierte Repositories** hinzu:
-
-- **Repository:** `https://github.com/Allgaeuer-Bua/wp-statistik-card`
-- **Kategorie / Typ:** `Dashboard` (bzw. `Lovelace` / `Plugin`)
-
-Danach die **WP-Statistik Community Card** herunterladen und Home Assistant bzw. den Browser neu laden.
+### Über HACS (empfohlen)
+1. Öffne **HACS** in Home Assistant.
+2. Klicke oben rechts auf das **3-Punkte-Menü** → **Benutzerdefinierte Repositories**.
+3. Trage als Repository-URL `https://github.com/Allgaeuer-Bua/wp-statistik-card` und als Typ **Dashboard** (bzw. *Lovelace*) ein und klicke auf **Hinzufügen**.
+4. Suche nach **WP-Statistik Community Card**, klicke auf **Herunterladen** und lade danach deinen Browser-Cache neu (`Strg + F5` bzw. HA-App neu starten).
 
 ### Manuelle Installation
+1. Lade die Datei `wp-statistik-card.js` aus dem [aktuellen Release](https://github.com/Allgaeuer-Bua/wp-statistik-card/releases) herunter.
+2. Kopiere sie in deinen Home-Assistant-Ordner `/config/www/wp-statistik-card.js`.
+3. Füge unter **Einstellungen → Dashboards → (3 Punkte) → Ressourcen** die neue JavaScript-Modul-Ressource `/local/wp-statistik-card.js` hinzu.
 
-1. Lade `wp-statistik-card.js` aus dem [neuesten Release](https://github.com/Allgaeuer-Bua/wp-statistik-card/releases/latest) herunter.
-2. Kopiere die Datei nach `/config/www/wp-statistik-card.js`.
-3. Lege unter **Einstellungen → Dashboards → Ressourcen** eine Ressource an:
-   - **URL:** `/local/wp-statistik-card.js`
-   - **Typ:** `JavaScript-Modul`
+---
 
-## Konfiguration
+## Einrichtung im Visual-Editor
 
-Füge auf deinem Dashboard eine neue Karte hinzu und wähle **WP-Statistik Community Card**. Die meisten Einstellungen lassen sich im Visual-Editor vornehmen.
+Füge die Karte über **„Karte hinzufügen → WP-Statistik Community Card“** auf dein Dashboard hinzu. Alle Einstellungen lassen sich bequem über 3 Reiter im grafischen Editor pflegen:
 
-### Beispiel-YAML (optional)
+1. **1. Stammdaten:** Nickname, Region/PLZ (für die DACH-Karte), WP-Modell-Vorauswahl (Presets für Vaillant, Panasonic, Lambda, Wolf, Viessmann, Bosch/Buderus, Daikin, Midea, NIBE, Stiebel Eltron, LG, Samsung, Ovum, Weishaupt), WP-Typ, Kältemittel, Wohnfläche, Baujahr, Verteilung, Messmethode, Inbetriebnahme-Monat (für GAZ), Foren und Schutz-PIN.
+2. **2. Sensoren:** Modus **Basis-Sensoren** (nur Gesamtzähler in `kWh` + Temperaturen wählen) oder **Erweitert** (eigene Zeitraum-/Snapshot-Sensoren).
+3. **3. Optionen:** Farbschema, Tabs vs. Nebeneinander, Kartenbreite (1–4 Spalten), Standard-Zeitraum, Umweltertrag-Modus und Archiv-Anzeige.
+
+> 💡 **Tipp für Basis-Sensoren:** Damit Home Assistant Langzeitstatistiken für deine Energiezähler und Takte speichert, müssen die gewählten Sensoren in HA das Attribut `state_class: total_increasing` (bzw. `measurement` bei Temperaturen) besitzen.
+
+---
+
+## Beispiel-Konfiguration (YAML)
 
 ```yaml
 type: custom:wp-statistik-card
 title: WP-Statistik Community
 sensor_mode: base
+layout_mode: side_by_side
+card_width: 2
+theme_mode: auto
 default_type: MAZ
 default_period_mode: previous
-ibn_datum: "2023-10"
-umweltertrag_modus: true
+paz_start_month: 5
+ibn_datum: "2025-07"
+umweltertrag_modus: false
 show_archive_tab: true
-nickname: WP-Nutzer
-wohngegend: Musterregion / 12xxx
-wp_typ: LWWP
-wp_modell: Vaillant aroTHERM plus 75/6
-kaeltemittel: R290
-flaeche: 160
-gebaeude: EFH 1990, teilsaniert
-verteilung: Heizkörper (HK)
-messmethode: intern
+nickname: MeinNickname
+wohngegend: Allgäu 87xxx
 foren:
   - Photovoltaikforum
   - Wärmepumpenforum
+wp_typ: LWWP
+wp_modell: Vaillant aroTHERM plus VWL 75/6
+kaeltemittel: R290
+flaeche: 141
+gebaeude: EFH 1990, unsaniert
+verteilung: Heizkörper (HK)
+messmethode: extern
+pin: "MEINE_PIN"
 base_sensors:
-  strom_heizen: sensor.wp_energie_heizen_gesamt
-  waerme_heizen: sensor.wp_umweltertrag_heizen_gesamt
-  strom_ww: sensor.wp_energie_ww_gesamt
-  waerme_ww: sensor.wp_umweltertrag_ww_gesamt
+  strom_heizen: sensor.wp_strom_heizen_gesamt
+  waerme_heizen: sensor.wp_waerme_heizen_gesamt
+  strom_ww: sensor.wp_strom_ww_gesamt
+  waerme_ww: sensor.wp_waerme_ww_gesamt
   aussen_temp: sensor.wp_aussentemperatur
   vl_temp: sensor.wp_vorlauftemperatur
   rl_temp: sensor.wp_ruecklauftemperatur
+  raum_temp: sensor.wohnzimmer_temperatur
+  takte: sensor.wp_kompressorstarts_gesamt
+  abtauungen: sensor.wp_abtauungen_gesamt
 ```
-<!-- ha-marketplace:exclude-end -->
 
-## Community und Support
+---
 
-- **Online-Generator und Community-Archiv:** https://allgaeuer-bua.github.io/wp-statistik/
-- **Quellcode und Releases:** https://github.com/Allgaeuer-Bua/wp-statistik-card
-- **Fehler melden und Ideen einreichen:** https://github.com/Allgaeuer-Bua/wp-statistik-card/issues
+## Weiterführende Links
 
-## Versionshinweise
+* **Web-Tool & öffentliches Archiv:** https://allgaeuer-bua.github.io/wp-statistik/
+* **Web-Tool Repository:** https://github.com/Allgaeuer-Bua/wp-statistik
+* **Fehler melden / Ideen:** Direkt über den **🐛**-Button in der Karte oder als [GitHub Issue](https://github.com/Allgaeuer-Bua/wp-statistik-card/issues)
 
-### v1.5.0
-- **Neuer Auswertungstyp `GAZ` (seit IBN):** Gesamtarbeitszahl seit Inbetriebnahme direkt aus den Gesamtzählern (z. B. HMU) sowie als eigener Filter im Community-Archiv.
-- **Wärmequelle & `Ø Quelltemperatur`:** Kontextabhängige Felder für Sole- (`SWWP`) und Wasser-Wärmepumpen (`WWWP`) in Karte, Editor, Web-Tool und Archiv.
-- **Carnot-Gütegrad ($\eta$):** Automatische Berechnung aus AZ (bevorzugt Heizen), Quell-/Außentemperatur und Vorlauftemperatur inkl. Anzeige auf der Karte, neuer Archiv-Kennzahl und Y-Achsen-Auswahl im Data Explorer.
-- **Erweiterter Wärmepreis-Rechner:** Optionaler Modus für **PV, Speicher & Netzbezug** (Mischpreis, Deckungsgrad) sowie verbesserter Brennstoff-Vergleich (Gas, Heizöl in `€/l`, Pellets in `€/t`, optionaler Kessel-Nutzungsgrad und HA-Sensor).
-- **Hell-/Dunkel-Modus im Web-Tool:** Direkter Umschalter im Header mit Browser-Speicherung (`localStorage`), passend zur Home-Assistant-Karte.
-- **DACH-PLZ-Karte & Bugfixes:** Bezeichnung auf „DACH-PLZ-Karte“ vereinheitlicht und CSV-Export im Web-Tool repariert.
+---
 
-### v1.4.2
-- Marketplace-/README-Aktualisierung mit neuer Vorschau des Community-Archivs (Webtool v1.4).
-- Versions- und Repository-Metadaten an den veröffentlichten Dokumentationsstand angepasst.
-- Keine Änderungen an Berechnung, Erfassung oder Darstellung der HA-Karte gegenüber v1.4.1.
+## Lizenz
 
-### v1.4.1
-- Community-Archiv an das Webtool v1.4 angeglichen.
-- DACH-PLZ-Karte mit Regionsfilter.
-- Sechs Community-Kennzahlen und interaktiver WP-Typ-Vergleich.
-- Data Explorer mit frei wählbarer X-Achse, Farbcodierung und OLS-Trendlinie.
-- Archivfilter für WP-Typ, Wärmeverteilung, Messmethode, Forum, Freitext und TAZ-Datumsbereich.
-- Schnellfilter für externen WMZ und Einträge ohne Zuheizung.
+MIT License – siehe [LICENSE](LICENSE).
